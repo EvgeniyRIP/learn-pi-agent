@@ -12,13 +12,13 @@ import { agentLoop } from "./agent-loop.ts";
 async function main(): Promise<void> {
   const model = process.env.CLAUDE_MODEL;
   if (!model) {
-    throw new Error("请设置 CLAUDE_MODEL 环境变量指定要使用的模型");
+    throw new Error("Set the CLAUDE_MODEL environment variable to choose a model");
   }
 
   // canonical 历史：一段与当前任务无关的旧对话（保留在 Runtime，不进入本次 LLM view）
-  const oldReply: AssistantMessage = { role: "assistant", text: "昨天是晴天，24 度。", stopReason: "end_turn" };
+  const oldReply: AssistantMessage = { role: "assistant", text: "Yesterday was sunny, 24 degrees.", stopReason: "end_turn" };
   const oldHistory: Message[] = [
-    { role: "user", text: "昨天天气怎么样？" },
+    { role: "user", text: "What was the weather like yesterday?" },
     oldReply,
   ];
 
@@ -37,24 +37,24 @@ async function main(): Promise<void> {
         }
       }
       const view = messages.slice(lastUserIdx);
-      console.log(`[transformContext] canonical=${messages.length} 条 → llmView=${view.length} 条`);
+      console.log(`[transformContext] canonical=${messages.length} messages → llmView=${view.length} messages`);
       return view;
     },
     // getApiKey：每次 LLM 调用前解析（OAuth 过期场景）；本 demo 用环境凭据，返回 undefined
     getApiKey: () => {
-      console.log("[getApiKey] 每次调用前解析（本 demo 返回 undefined，使用环境凭据）");
+      console.log("[getApiKey] resolved before each call (this demo returns undefined and uses environment credentials)");
       return undefined;
     },
     // shouldStopAfterTurn：展示回合后检查点；本 demo 不依赖它叫停（模型路径不定），仅记录调用
     shouldStopAfterTurn: async () => {
-      console.log("[shouldStopAfterTurn] 回合后检查 → 不停止");
+      console.log("[shouldStopAfterTurn] post-turn check → do not stop");
       return false;
     },
   };
 
   const stream = agentLoop(
-    [{ role: "user", text: "请计算 12 + 30 等于多少？" }],
-    { systemPrompt: "你是一个计算助手，回答要简洁。", messages: oldHistory, tools: [createCalculatorTool()] },
+    [{ role: "user", text: "Please compute: what is 12 + 30?" }],
+    { systemPrompt: "You are a calculation assistant. Keep your answers concise.", messages: oldHistory, tools: [createCalculatorTool()] },
     config,
     new AnthropicLlmAdapter(),
   );
@@ -62,7 +62,7 @@ async function main(): Promise<void> {
   for await (const event of stream) {
     switch (event.type) {
       case "tool_execution_end":
-        console.log(`· 工具: ${event.toolName} → ${event.result.content}`);
+        console.log(`· tool: ${event.toolName} → ${event.result.content}`);
         break;
       case "agent_end":
         console.log("== agent_end");
@@ -73,11 +73,11 @@ async function main(): Promise<void> {
   }
 
   const messages = await stream.result();
-  console.log(`\n=== 最终回复: ${messages.at(-1)?.text ?? "(无)"}`);
-  console.log(`本 run newMessages: ${messages.length} 条（canonical 中的 ${oldHistory.length} 条旧历史未被自动裁掉）`);
+  console.log(`\n=== Final reply: ${messages.at(-1)?.text ?? "(none)"}`);
+  console.log(`newMessages in this run: ${messages.length} (the ${oldHistory.length} old history messages in canonical were not trimmed automatically)`);
 }
 
 main().catch((error: unknown) => {
-  console.error("\n演示失败:", error instanceof Error ? error.message : String(error));
+  console.error("\nDemo failed:", error instanceof Error ? error.message : String(error));
   process.exit(1);
 });

@@ -24,7 +24,7 @@ export function isDangerousCommand(command: string): boolean {
 export function decidePermission(command: string, allow: boolean): { block: boolean; reason?: string } {
   if (!isDangerousCommand(command)) return { block: false };
   if (allow) return { block: false };
-  return { block: true, reason: "危险命令被拦截（permission-gate：无 UI 确认，默认拒绝）" };
+  return { block: true, reason: "dangerous command blocked (permission-gate: no UI confirmation, denied by default)" };
 }
 
 /** 扩展工厂：拦截 bash 危险命令（教学 hasUI=false，危险即拦）。 */

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "learn-pi-agent 第 12 章：Coding Agent（真编码工具集 + 组装 Trace，Part IV Product）",
+  "description": "learn-pi-agent Chapter 12: Coding Agent (real coding toolset + assembly trace, Part IV Product)",
   "scripts": {
     "build": "tsc --noEmit",
     "test": "vitest run",

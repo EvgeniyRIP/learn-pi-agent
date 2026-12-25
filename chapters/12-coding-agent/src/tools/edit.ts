@@ -41,13 +41,13 @@ export function createEditTool(cwd: string): Tool<EditInput> {
   return {
     name: "edit",
     description:
-      "在单个文件中做定位字符串替换：每个 edits[].oldText 必须在原文件唯一匹配且互不重叠；两处改动相邻时合并为一个编辑。",
+      "Make targeted string replacements in a single file: each edits[].oldText must match exactly once in the original file and edits must not overlap; merge adjacent changes into one edit.",
     parameters: {
       type: "object",
       properties: {
-        path: { type: "string", description: "要编辑的文件路径（相对或绝对）" },
+        path: { type: "string", description: "Path of the file to edit (relative or absolute)" },
         // 00 基座 ToolParameters 为极简 schema（type/description），数组元素细节经类型断言保留
-        edits: { type: "array", description: "一个或多个定位替换，每个含 oldText 与 newText" },
+        edits: { type: "array", description: "One or more targeted replacements, each with oldText and newText" },
       },
       required: ["path", "edits"],
     } as ToolParameters,
@@ -61,7 +61,7 @@ export function createEditTool(cwd: string): Tool<EditInput> {
       try {
         content = await readFile(absolutePath, "utf-8");
       } catch (error) {
-        throw new Error(`无法编辑文件: ${path}（${describeError(error)}）`);
+        throw new Error(`cannot edit file: ${path} (${describeError(error)})`);
       }
 
       // 全部基于原文件匹配（Pi：Each edit is matched against the original file, not incrementally）
@@ -74,7 +74,7 @@ export function createEditTool(cwd: string): Tool<EditInput> {
 
       const details = buildDetails(content, matches);
       return {
-        content: `成功替换 ${matches.length} 处块到 ${path}`,
+        content: `Successfully replaced ${matches.length} block(s) in ${path}`,
         details,
       };
     },
@@ -118,7 +118,7 @@ function isSingleEdit(value: unknown): value is EditItem {
 /** 校验：path 与 edits 必须有效（Pi validateEditInput L79-84）。 */
 function validateEditInput(input: EditInput): EditInput {
   if (!Array.isArray(input.edits) || input.edits.length === 0) {
-    throw new Error("edit 工具参数无效：edits 必须包含至少一个替换。");
+    throw new Error("invalid edit tool arguments: edits must contain at least one replacement.");
   }
   return input;
 }
@@ -126,7 +126,7 @@ function validateEditInput(input: EditInput): EditInput {
 /** 在原文件查找唯一匹配（Pi：must be unique in the original file）。 */
 function findUniqueMatch(content: string, edit: EditItem): Match {
   if (edit.oldText === "") {
-    throw new Error("oldText 不能为空字符串");
+    throw new Error("oldText must not be an empty string");
   }
   const positions: number[] = [];
   let index = content.indexOf(edit.oldText);
@@ -135,10 +135,10 @@ function findUniqueMatch(content: string, edit: EditItem): Match {
     index = content.indexOf(edit.oldText, index + 1);
   }
   if (positions.length === 0) {
-    throw new Error(`oldText 未找到: ${preview(edit.oldText)}`);
+    throw new Error(`oldText not found: ${preview(edit.oldText)}`);
   }
   if (positions.length > 1) {
-    throw new Error(`oldText 不唯一（找到 ${positions.length} 处）: ${preview(edit.oldText)}`);
+    throw new Error(`oldText is not unique (found ${positions.length} matches): ${preview(edit.oldText)}`);
   }
   return { ...edit, start: positions[0] };
 }
@@ -148,7 +148,7 @@ function assertNoOverlap(matches: Match[]): void {
   for (let i = 1; i < matches.length; i++) {
     const prev = matches[i - 1];
     if (matches[i].start < prev.start + prev.oldText.length) {
-      throw new Error("edits 存在重叠或嵌套，请合并为同一个编辑");
+      throw new Error("edits overlap or are nested; merge them into a single edit");
     }
   }
 }

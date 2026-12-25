@@ -48,17 +48,17 @@ export function createGrepTool(cwd: string): Tool<{
   return {
     name: "grep",
     description:
-      "在文件内容中搜索模式（正则或字面量），返回匹配行（文件路径:行号: 内容）。跳过 node_modules 与 .git。",
+      "Search file contents for a pattern (regex or literal) and return matching lines (file path:line number: content). Skips node_modules and .git.",
     parameters: {
       type: "object",
       properties: {
-        pattern: { type: "string", description: "搜索模式（正则或字面量字符串）" },
-        path: { type: "string", description: "搜索的目录或文件（默认当前目录）" },
-        glob: { type: "string", description: "按 glob 过滤文件，如 *.ts 或 **/*.test.ts" },
-        ignoreCase: { type: "boolean", description: "忽略大小写（默认 false）" },
-        literal: { type: "boolean", description: "把 pattern 当字面量而非正则（默认 false）" },
-        context: { type: "number", description: "每个匹配前后各显示的行数（默认 0）" },
-        limit: { type: "number", description: "最多返回的匹配数（默认 100）" },
+        pattern: { type: "string", description: "Search pattern (regex or literal string)" },
+        path: { type: "string", description: "Directory or file to search (default: current directory)" },
+        glob: { type: "string", description: "Filter files by glob, e.g. *.ts or **/*.test.ts" },
+        ignoreCase: { type: "boolean", description: "Ignore case (default false)" },
+        literal: { type: "boolean", description: "Treat pattern as a literal string instead of a regex (default false)" },
+        context: { type: "number", description: "Number of lines to show before and after each match (default 0)" },
+        limit: { type: "number", description: "Maximum number of matches to return (default 100)" },
       },
       required: ["pattern"],
     },
@@ -69,18 +69,18 @@ export function createGrepTool(cwd: string): Tool<{
         const info = await stat(root);
         isDirectory = info.isDirectory();
         if (!isDirectory && !info.isFile()) {
-          throw new Error(`路径不是文件也不是目录: ${root}`);
+          throw new Error(`path is neither a file nor a directory: ${root}`);
         }
       } catch (error) {
-        if (error instanceof Error && error.message.startsWith("路径不是")) throw error;
-        throw new Error(`路径不存在: ${root}（${describeError(error)}）`);
+        if (error instanceof Error && error.message.startsWith("path is neither")) throw error;
+        throw new Error(`path does not exist: ${root} (${describeError(error)})`);
       }
 
       let matcher: RegExp;
       try {
         matcher = compilePattern(args.pattern, args.literal ?? false, args.ignoreCase ?? false);
       } catch (error) {
-        throw new Error(`无效的正则: ${args.pattern}（${describeError(error)}）`);
+        throw new Error(`invalid regex: ${args.pattern} (${describeError(error)})`);
       }
       const globRe = args.glob ? compileGlob(args.glob) : undefined;
       const effectiveLimit = Math.max(1, args.limit ?? GREP_DEFAULT_LIMIT);
@@ -96,7 +96,7 @@ export function createGrepTool(cwd: string): Tool<{
 
       const lines = await formatMatches(matches, contextValue, limitReached, effectiveLimit, root);
       return {
-        content: lines.length > 0 ? lines.join("\n") : "未找到匹配",
+        content: lines.length > 0 ? lines.join("\n") : "No matches found",
         details: limitReached ? { matchLimitReached: effectiveLimit } : undefined,
       };
     },
@@ -199,7 +199,7 @@ async function formatMatches(
     }
   }
   if (limitReached) {
-    lines.push(`\n[达到 ${effectiveLimit} 条匹配上限。用 limit=${effectiveLimit * 2} 扩大，或细化 pattern]`);
+    lines.push(`\n[Reached the ${effectiveLimit} match limit. Use limit=${effectiveLimit * 2} to raise it, or refine the pattern]`);
   }
   return lines;
 }

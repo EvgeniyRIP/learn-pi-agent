@@ -10,7 +10,7 @@ import { createDemoTools } from "./tools.ts";
 async function main(): Promise<void> {
   const model = process.env.CLAUDE_MODEL;
   if (!model) {
-    throw new Error("请设置 CLAUDE_MODEL 环境变量指定要使用的模型");
+    throw new Error("Set the CLAUDE_MODEL environment variable to choose a model");
   }
 
   const llm = new AnthropicLlmAdapter();
@@ -19,8 +19,8 @@ async function main(): Promise<void> {
   for await (const event of llm.complete(
     {
       model,
-      systemPrompt: "你是一个简洁的助手。",
-      messages: [{ role: "user", text: "用一句话介绍你自己" }],
+      systemPrompt: "You are a concise assistant.",
+      messages: [{ role: "user", text: "Introduce yourself in one sentence" }],
       tools: createDemoTools(),
     },
   )) {
@@ -32,11 +32,11 @@ async function main(): Promise<void> {
     }
   }
 
-  console.log(`\n=== 最终回复: ${finalText}`);
-  console.log("（00 章：一次请求 → 一次响应；01 章起在此基础上加循环）");
+  console.log(`\n=== Final reply: ${finalText}`);
+  console.log("(Chapter 00: one request → one response; Chapter 01 adds a loop on top)");
 }
 
 main().catch((error: unknown) => {
-  console.error("\n演示失败:", error instanceof Error ? error.message : String(error));
+  console.error("\nDemo failed:", error instanceof Error ? error.message : String(error));
   process.exit(1);
 });

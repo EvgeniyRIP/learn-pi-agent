@@ -91,7 +91,7 @@ export class Agent {
   /** 发起一次 prompt（Pi L350-356：并发保护 + runAgentLoop 接线）。 */
   async prompt(input: string | Message): Promise<Message[]> {
     if (this.activeRun) {
-      throw new Error("Agent 正在处理中，请等待完成（Pi：Already processing a prompt）");
+      throw new Error("Agent is already processing a prompt; wait for it to finish");
     }
     const message: Message = typeof input === "string" ? { role: "user", text: input } : input;
 
@@ -109,14 +109,14 @@ export class Agent {
   /** 从当前会话继续（Pi L361-410：末条必须是 user/toolResult，否则抛错）。 */
   async continue(): Promise<Message[]> {
     if (this.activeRun) {
-      throw new Error("Agent 正在处理中，请等待完成");
+      throw new Error("Agent is already processing a prompt; wait for it to finish");
     }
     const last = this._state.messages[this._state.messages.length - 1];
     if (!last) {
-      throw new Error("无消息可继续（Pi：No messages to continue from）");
+      throw new Error("No messages to continue from");
     }
     if (last.role === "assistant") {
-      throw new Error("不能从 assistant 消息继续（Pi：Cannot continue from message role: assistant）");
+      throw new Error("Cannot continue from message role: assistant");
     }
 
     const run = this.runWithLifecycle((emit) =>

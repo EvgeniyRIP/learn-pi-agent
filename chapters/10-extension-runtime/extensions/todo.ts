@@ -68,13 +68,13 @@ export default function (pi: ExtensionAPI): void {
 
   pi.registerTool({
     name: "todo",
-    description: "管理待办列表。动作：list（列出）、add（加，text 参数）、toggle（切换，id 参数）、clear（清空）",
+    description: "Manage the todo list. Actions: list (show), add (add, text argument), toggle (toggle, id argument), clear (clear all)",
     parameters: {
       type: "object",
       properties: {
         action: { type: "string", description: "list | add | toggle | clear" },
-        text: { type: "string", description: "add 时的待办文本" },
-        id: { type: "number", description: "toggle 时的待办编号" },
+        text: { type: "string", description: "Todo text for add" },
+        id: { type: "number", description: "Todo number for toggle" },
       },
       required: ["action"],
     },
@@ -85,31 +85,31 @@ export default function (pi: ExtensionAPI): void {
         case "add": {
           const text = String(args.text ?? "");
           if (!text) {
-            return { content: "错误：add 需要 text 参数", details: { action, todos, nextId, error: "text required" } as TodoDetails };
+            return { content: "Error: add requires the text argument", details: { action, todos, nextId, error: "text required" } as TodoDetails };
           }
           const item: TodoItem = { id: nextId++, text, done: false };
           todos.push(item);
-          return { content: `已添加待办 #${item.id}: ${item.text}`, details: { action, todos: [...todos], nextId } as TodoDetails };
+          return { content: `Added todo #${item.id}: ${item.text}`, details: { action, todos: [...todos], nextId } as TodoDetails };
         }
         case "toggle": {
           const id = Number(args.id);
           const item = todos.find((t) => t.id === id);
           if (!item) {
-            return { content: `错误：待办 #${id} 不存在`, details: { action, todos, nextId, error: "not found" } as TodoDetails };
+            return { content: `Error: todo #${id} does not exist`, details: { action, todos, nextId, error: "not found" } as TodoDetails };
           }
           item.done = !item.done;
-          return { content: `待办 #${item.id} 已${item.done ? "完成" : "取消"}`, details: { action, todos: [...todos], nextId } as TodoDetails };
+          return { content: `Todo #${item.id} ${item.done ? "completed" : "reopened"}`, details: { action, todos: [...todos], nextId } as TodoDetails };
         }
         case "clear": {
           todos = [];
           nextId = 1;
-          return { content: "待办已清空", details: { action, todos: [], nextId: 1 } as TodoDetails };
+          return { content: "Todo list cleared", details: { action, todos: [], nextId: 1 } as TodoDetails };
         }
         default:
           return {
             content: todos.length
               ? todos.map((t) => `[${t.done ? "x" : " "}] #${t.id}: ${t.text}`).join("\n")
-              : "暂无待办",
+              : "No todos yet",
             details: { action, todos: [...todos], nextId } as TodoDetails,
           };
       }
@@ -117,11 +117,11 @@ export default function (pi: ExtensionAPI): void {
   });
 
   pi.registerCommand("todos", {
-    description: "查看当前分支的待办列表",
+    description: "Show the todo list of the current branch",
     handler: async (_args, ctx) => {
       ensureState(ctx);
       console.log(
-        todos.length ? todos.map((t) => `[${t.done ? "x" : " "}] #${t.id}: ${t.text}`).join("\n") : "暂无待办",
+        todos.length ? todos.map((t) => `[${t.done ? "x" : " "}] #${t.id}: ${t.text}`).join("\n") : "No todos yet",
       );
     },
   });

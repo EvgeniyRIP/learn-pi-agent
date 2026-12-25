@@ -47,7 +47,7 @@ export function agentLoop(
       stream.end(messages);
     })
     .catch((error: unknown) => {
-      console.error("agent 运行失败:", error instanceof Error ? error.message : String(error));
+      console.error("agent run failed:", error instanceof Error ? error.message : String(error));
       stream.push({ type: "agent_end", messages: [] });  // 发 agent_end，消费者可区分崩溃与空结果
     });
 
@@ -65,7 +65,7 @@ export async function runAgentLoop(
 ): Promise<Message[]> {
   // 空 prompts 守卫——继续请用 runAgentLoopContinue（Pi L120-143），空数组会让 LLM 无提示续写或 400
   if (prompts.length === 0) {
-    throw new Error("prompts 不能为空：继续已有会话请用 runAgentLoopContinue");
+    throw new Error("prompts must not be empty: use runAgentLoopContinue to continue an existing session");
   }
   const newMessages: Message[] = [...prompts];
   const currentContext: AgentContext = {
@@ -93,10 +93,10 @@ export async function runAgentLoopContinue(
   signal?: AbortSignal,
 ): Promise<Message[]> {
   if (context.messages.length === 0) {
-    throw new Error("无消息可继续（Pi：Cannot continue: no messages in context）");
+    throw new Error("Cannot continue: no messages in context");
   }
   if (context.messages[context.messages.length - 1].role === "assistant") {
-    throw new Error("不能从 assistant 消息继续（Pi：Cannot continue from message role: assistant）");
+    throw new Error("Cannot continue from message role: assistant");
   }
 
   // Pi L135-136：newMessages 从空开始（不重复已有消息）；context 原样使用
@@ -275,7 +275,7 @@ async function streamAssistantResponse(
     }
   }
 
-  throw new Error("LLM 流未以 done 事件结束");
+  throw new Error("LLM stream did not end with a done event");
 }
 
 /** 工具批次执行：分流（同 04/05 章，Pi L411-426）。 */

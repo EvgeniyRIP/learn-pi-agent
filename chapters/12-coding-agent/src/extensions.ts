@@ -42,7 +42,7 @@ export function formatSkillsForSystemPrompt(skills: Skill[]): string {
     return "";
   }
   const lines = [
-    "以下技能提供特定任务的专门指令。当任务与技能描述匹配时，先读取对应技能文件（location），遵循其中的完整指令。",
+    "The following skills provide specialized instructions for specific tasks. When a task matches a skill's description, first read the corresponding skill file (location) and follow its full instructions.",
     "",
     "<available_skills>",
   ];

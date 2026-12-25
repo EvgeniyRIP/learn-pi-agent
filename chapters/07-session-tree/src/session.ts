@@ -72,7 +72,7 @@ export function loadSession(file: string): LoadedSession | null {
     try {
       messages.push(JSON.parse(line) as Message);
     } catch {
-      console.warn("会话文件存在损坏行，已跳过:", line.slice(0, 60));
+      console.warn("session file has corrupted lines, skipped:", line.slice(0, 60));
     }
   }
   return { header, messages };

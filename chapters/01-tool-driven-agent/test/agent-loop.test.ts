@@ -59,13 +59,13 @@ function lastMessage(messages: Message[]): Message {
   return messages[messages.length - 1];
 }
 
-describe("agentLoop（01：Tool Calling，流式接口）", () => {
-  it("终止：无工具调用即结束（一次 LLM 调用返回最终文本）", async () => {
-    const llm = new ScriptedLlm([textStream("你好！")]);
+describe("agentLoop (01: Tool Calling, streaming interface)", () => {
+  it("termination: ends when there are no tool calls (one LLM call returns the final text)", async () => {
+    const llm = new ScriptedLlm([textStream("Hello!")]);
     const messages = await agentLoop({
       model: "m",
-      systemPrompt: "你是助手",
-      messages: [{ role: "user", text: "打个招呼" }],
+      systemPrompt: "You are an assistant",
+      messages: [{ role: "user", text: "Say hello" }],
       tools: [echo, calculator],
       llm,
     });
@@ -73,15 +73,15 @@ describe("agentLoop（01：Tool Calling，流式接口）", () => {
     expect(llm.callCount).toBe(1);
     expect(messages).toHaveLength(2);
     expect(messages[1].role).toBe("assistant");
-    expect(messages[1].text).toBe("你好！");
+    expect(messages[1].text).toBe("Hello!");
   });
 
-  it("工具闭环：tool_call → toolResult → LLM 再次调用 → 最终文本", async () => {
-    const llm = new ScriptedLlm([toolStream("call_1", "echo", { text: "hi" }), textStream("已回显")]);
+  it("tool loop: tool_call → toolResult → LLM called again → final text", async () => {
+    const llm = new ScriptedLlm([toolStream("call_1", "echo", { text: "hi" }), textStream("Echoed")]);
     const messages = await agentLoop({
       model: "m",
-      systemPrompt: "你是助手",
-      messages: [{ role: "user", text: "回显 hi" }],
+      systemPrompt: "You are an assistant",
+      messages: [{ role: "user", text: "Echo hi" }],
       tools: [echo, calculator],
       llm,
     });
@@ -89,14 +89,14 @@ describe("agentLoop（01：Tool Calling，流式接口）", () => {
     expect(llm.callCount).toBe(2);
     expect(messages).toHaveLength(4);
     expect(messages[2]).toMatchObject({ role: "toolResult", toolCallId: "call_1", text: "hi", isError: false });
-    expect(lastMessage(messages).text).toBe("已回显");
+    expect(lastMessage(messages).text).toBe("Echoed");
   });
 
-  it("关键闭环：第二次 LLM 调用收到的历史必须包含 toolResult（结果回传）", async () => {
+  it("key loop: the history passed to the second LLM call must include the toolResult (result fed back)", async () => {
     const llm = new ScriptedLlm([toolStream("call_1", "calculator", { a: 12, b: 30 }), textStream("42")]);
     await agentLoop({
       model: "m",
-      systemPrompt: "计算助手",
+      systemPrompt: "Calculator assistant",
       messages: [{ role: "user", text: "12+30=?" }],
       tools: [echo, calculator],
       llm,
@@ -108,31 +108,31 @@ describe("agentLoop（01：Tool Calling，流式接口）", () => {
     expect(secondInput[2]).toMatchObject({ role: "toolResult", toolCallId: "call_1", text: "42", isError: false });
   });
 
-  it("多轮工具调用（echo → calculator → 文本）", async () => {
+  it("multi-turn tool calls (echo → calculator → text)", async () => {
     const llm = new ScriptedLlm([
-      toolStream("call_1", "echo", { text: "开始" }),
+      toolStream("call_1", "echo", { text: "start" }),
       toolStream("call_2", "calculator", { a: 1, b: 2 }),
-      textStream("完成"),
+      textStream("done"),
     ]);
     const messages = await agentLoop({
       model: "m",
-      systemPrompt: "助手",
-      messages: [{ role: "user", text: "依次执行" }],
+      systemPrompt: "Assistant",
+      messages: [{ role: "user", text: "Run them in order" }],
       tools: [echo, calculator],
       llm,
     });
 
     expect(llm.callCount).toBe(3);
     expect(messages[4].text).toBe("3");
-    expect(lastMessage(messages).text).toBe("完成");
+    expect(lastMessage(messages).text).toBe("done");
   });
 
-  it("工具未找到 → 错误 toolResult（Pi prepareToolCall L608-614），循环不中断", async () => {
-    const llm = new ScriptedLlm([toolStream("call_1", "unknown_tool", {}), textStream("没有这个工具")]);
+  it("tool not found → error toolResult (Pi prepareToolCall L608-614), the loop keeps going", async () => {
+    const llm = new ScriptedLlm([toolStream("call_1", "unknown_tool", {}), textStream("No such tool")]);
     const messages = await agentLoop({
       model: "m",
-      systemPrompt: "助手",
-      messages: [{ role: "user", text: "调用 unknown_tool" }],
+      systemPrompt: "Assistant",
+      messages: [{ role: "user", text: "Call unknown_tool" }],
       tools: [echo, calculator],
       llm,
     });
@@ -142,25 +142,25 @@ describe("agentLoop（01：Tool Calling，流式接口）", () => {
     expect(lastMessage(messages).role).toBe("assistant");
   });
 
-  it("工具执行抛异常 → 错误 toolResult（Pi executePreparedToolCall L701-707）", async () => {
+  it("tool execution throws → error toolResult (Pi executePreparedToolCall L701-707)", async () => {
     const broken: Tool = {
       name: "boom",
-      description: "总是失败",
+      description: "Always fails",
       parameters: { type: "object", properties: {} },
       async execute() {
-        throw new Error("炸弹工具执行失败");
+        throw new Error("bomb tool execution failed");
       },
     };
-    const llm = new ScriptedLlm([toolStream("call_1", "boom", {}), textStream("收到错误")]);
+    const llm = new ScriptedLlm([toolStream("call_1", "boom", {}), textStream("Got an error")]);
     const messages = await agentLoop({
       model: "m",
-      systemPrompt: "助手",
-      messages: [{ role: "user", text: "调用 boom" }],
+      systemPrompt: "Assistant",
+      messages: [{ role: "user", text: "Call boom" }],
       tools: [echo, calculator, broken],
       llm,
     });
 
     expect(messages[2]).toMatchObject({ role: "toolResult", toolName: "boom", isError: true });
-    expect(messages[2].text).toBe("炸弹工具执行失败");
+    expect(messages[2].text).toBe("bomb tool execution failed");
   });
 });

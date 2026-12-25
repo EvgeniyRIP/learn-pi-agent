@@ -1,1 +1,1 @@
-使用 calculator 工具计算结果，回答要简洁。计算时先调用 calculator 工具，再给出结果。
+Use the calculator tool to compute the result and keep the answer concise. When calculating, call the calculator tool first, then give the result.

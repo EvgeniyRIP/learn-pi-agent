@@ -45,7 +45,7 @@ export class AnthropicLlmAdapter implements LLMAdapter {
   async *complete({ model, systemPrompt, messages, tools, apiKey }: LLMRequest, signal?: AbortSignal): AsyncIterable<AssistantMessageEvent> {
     const resolvedModel = model || this.model;
     if (!resolvedModel) {
-      throw new Error("未指定模型：请通过 CLAUDE_MODEL 环境变量或 complete 参数传入模型 ID");
+      throw new Error("No model specified: pass a model ID via the CLAUDE_MODEL environment variable or the complete() options");
     }
     let textAcc = "";
     let thinkingAcc = "";
@@ -66,15 +66,18 @@ export class AnthropicLlmAdapter implements LLMAdapter {
       errorMessage,
     });
 
+    const callNo = ++debugCallCount;
     try {
+      const params = {
+        model: resolvedModel,
+        max_tokens: 16000,
+        system: systemPrompt,
+        messages: convertToLlm(messages),
+        tools: tools.map(toAnthropicTool),
+      };
+      debugLog(`→ REQUEST #${callNo}`, params);
       const stream = this.client.messages.stream(
-        {
-          model: resolvedModel,
-          max_tokens: 16000,
-          system: systemPrompt,
-          messages: convertToLlm(messages),
-          tools: tools.map(toAnthropicTool),
-        },
+        params,
         // apiKey：每次调用动态解析（06 章 getApiKey 钩子的落点）。
         // SDK 0.121 的 RequestOptions 无 apiKey 字段，per-request 覆盖走 x-api-key 请求头。
         { signal, ...(apiKey ? { headers: { "x-api-key": apiKey } } : {}) },
@@ -135,21 +138,34 @@ export class AnthropicLlmAdapter implements LLMAdapter {
       // Pi L775-777：流结束无 stop_reason → 显式报错（教学编码进 done 的 stopReason）
       if (!sawStopReason) {
         stopReason = "error";
-        errorMessage = "流结束但未收到 stop_reason";
+        errorMessage = "stream ended without a stop_reason";
       }
     } catch (error) {
       // 契约：失败不 throw，全部编码进流（Pi L784-794 所有错误 → error 事件）；中止 → aborted
       if (signal?.aborted) {
         stopReason = "aborted";
-        errorMessage = "操作已中止";
+        errorMessage = "operation aborted";
       } else {
         stopReason = "error";
         errorMessage = error instanceof Error ? error.message : String(error);
       }
     }
 
-    yield { type: "done", partial: snapshot() };
+    const final = snapshot();
+    debugLog(`← RESPONSE #${callNo}`, final);
+    yield { type: "done", partial: final };
   }
+}
+
+/**
+ * LLM_DEBUG=1（shell 或 .env）：把每次发给 Anthropic 的完整请求与收到的响应（AssistantMessage，含 stopReason / errorMessage）以 JSON 打印到 stderr，
+ * 便于观察模型实际看到的 context。
+ */
+const DEBUG = process.env.LLM_DEBUG === "1";
+let debugCallCount = 0;
+function debugLog(title: string, payload: unknown): void {
+  if (!DEBUG) return;
+  console.error(`\n──── ${title} ────\n${JSON.stringify(payload, null, 2)}\n`);
 }
 
 /** provider stop_reason → 统一 StopReason（附错误文本，供 refusal 等场景）。 */
@@ -163,7 +179,7 @@ function mapStopReason(reason: Anthropic.Message["stop_reason"]): { reason: Stop
       return { reason: "end_turn" };
     case "refusal":
       // 安全拒绝是真实返回（HTTP 200），与 API 硬错误区分：error + 明确文本
-      return { reason: "error", errorMessage: "模型拒绝了请求（refusal）" };
+      return { reason: "error", errorMessage: "model refused the request (refusal)" };
     case "pause_turn":
     case "stop_sequence":
       // Pi L1365-1390：两者视为正常结束（pause_turn 注释 "Stop is good enough -> resubmit"），

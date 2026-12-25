@@ -17,7 +17,7 @@ export function validateToolArguments(tool: Tool, args: unknown): ValidationResu
 /** 校验一个 object schema（递归到字段级）。 */
 function validateObject(schema: ToolParameters, value: unknown): ValidationResult {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return { ok: false, error: `参数必须是 object，实际是 ${describe(value)}` };
+    return { ok: false, error: `arguments must be an object, got ${describe(value)}` };
   }
 
   const record = value as Record<string, unknown>;
@@ -25,7 +25,7 @@ function validateObject(schema: ToolParameters, value: unknown): ValidationResul
   // required 检查（Pi 契约：缺少必填字段直接拒绝）
   for (const key of schema.required ?? []) {
     if (!(key in record)) {
-      return { ok: false, error: `缺少必填参数: ${key}` };
+      return { ok: false, error: `missing required argument: ${key}` };
     }
   }
 
@@ -34,7 +34,7 @@ function validateObject(schema: ToolParameters, value: unknown): ValidationResul
     if (key in record) {
       const check = checkType(prop.type, record[key]);
       if (!check.ok) {
-        return { ok: false, error: `参数 ${key} ${check.error}` };
+        return { ok: false, error: `argument ${key} ${check.error}` };
       }
     }
   }
@@ -54,7 +54,7 @@ function checkType(type: string, value: unknown): ValidationResult {
   }[type];
 
   if (!match) {
-    return { ok: false, error: `类型应为 ${type}，实际是 ${describe(value)}` };
+    return { ok: false, error: `should be of type ${type}, got ${describe(value)}` };
   }
   return { ok: true };
 }

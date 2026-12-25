@@ -78,11 +78,11 @@ const echo = createEchoTool();
 const calculator = createCalculatorTool();
 
 function baseContext(tools: Tool[] = [echo, calculator]): AgentContext {
-  return { systemPrompt: "助手", messages: [], tools };
+  return { systemPrompt: "Assistant", messages: [], tools };
 }
 
-describe("Tool Runtime（03 章）", () => {
-  it("校验拦截：参数类型错误 → 错误结果，工具从未执行", async () => {
+describe("Tool Runtime (Chapter 03)", () => {
+  it("validation guard: wrong argument type → error result, the tool is never executed", async () => {
     let executed = 0;
     const guarded: Tool<{ a: number; b: number }> = {
       ...calculator,
@@ -92,27 +92,27 @@ describe("Tool Runtime（03 章）", () => {
       },
     };
     const llm = new ScriptedLlm([
-      toolStream([{ id: "c1", name: "calculator", args: { a: "不是数字", b: 2 } }]),
-      textStream("参数有误"),
+      toolStream([{ id: "c1", name: "calculator", args: { a: "not a number", b: 2 } }]),
+      textStream("Bad arguments"),
     ]);
     const recorder = new EventRecorder();
-    const messages = await runAgentLoop([{ role: "user", text: "算" }], baseContext([guarded]), { model: "m" }, llm, recorder.sink);
+    const messages = await runAgentLoop([{ role: "user", text: "Calculate" }], baseContext([guarded]), { model: "m" }, llm, recorder.sink);
 
     expect(executed).toBe(0);
     const result = messages.find((m) => m.role === "toolResult");
     expect(result).toMatchObject({ isError: true, toolName: "calculator" });
-    expect(result?.text).toContain("参数校验失败");
+    expect(result?.text).toContain("argument validation failed");
     expect(llm.callCount).toBe(2); // 错误结果回传后模型继续
   });
 
-  it("校验拦截：缺少必填参数 → 错误结果", async () => {
-    const llm = new ScriptedLlm([toolStream([{ id: "c1", name: "echo", args: {} }]), textStream("缺参数")]);
+  it("validation guard: missing required argument → error result", async () => {
+    const llm = new ScriptedLlm([toolStream([{ id: "c1", name: "echo", args: {} }]), textStream("Missing argument")]);
     const messages = await runAgentLoop([{ role: "user", text: "hi" }], baseContext(), { model: "m" }, llm, () => {});
 
-    expect(messages.find((m) => m.role === "toolResult")?.text).toContain("缺少必填参数");
+    expect(messages.find((m) => m.role === "toolResult")?.text).toContain("missing required argument");
   });
 
-  it("beforeToolCall 钩子：block → 错误结果，工具未执行", async () => {
+  it("beforeToolCall hook: block → error result, tool not executed", async () => {
     let executed = 0;
     const guarded: Tool<{ text: string }> = {
       ...echo,
@@ -121,42 +121,42 @@ describe("Tool Runtime（03 章）", () => {
         return echo.execute(args);
       },
     };
-    const llm = new ScriptedLlm([toolStream([{ id: "c1", name: "echo", args: { text: "hi" } }]), textStream("被拦")]);
+    const llm = new ScriptedLlm([toolStream([{ id: "c1", name: "echo", args: { text: "hi" } }]), textStream("Blocked")]);
     const messages = await runAgentLoop(
       [{ role: "user", text: "hi" }],
       baseContext([guarded]),
       {
         model: "m",
-        beforeToolCall: async () => ({ block: true, reason: "测试拦截" }),
+        beforeToolCall: async () => ({ block: true, reason: "blocked by test" }),
       },
       llm,
       () => {},
     );
 
     expect(executed).toBe(0);
-    expect(messages.find((m) => m.role === "toolResult")).toMatchObject({ isError: true, text: "测试拦截" });
+    expect(messages.find((m) => m.role === "toolResult")).toMatchObject({ isError: true, text: "blocked by test" });
   });
 
-  it("afterToolCall 钩子：字段级改写 content 与 terminate", async () => {
-    const llm = new ScriptedLlm([toolStream([{ id: "c1", name: "echo", args: { text: "hi" } }]), textStream("改写后")]);
+  it("afterToolCall hook: field-level override of content and terminate", async () => {
+    const llm = new ScriptedLlm([toolStream([{ id: "c1", name: "echo", args: { text: "hi" } }]), textStream("After override")]);
     const messages = await runAgentLoop(
       [{ role: "user", text: "hi" }],
       baseContext(),
       {
         model: "m",
-        afterToolCall: async ({ result }) => ({ content: `改写: ${result.content}`, terminate: true }),
+        afterToolCall: async ({ result }) => ({ content: `rewritten: ${result.content}`, terminate: true }),
       },
       llm,
       () => {},
     );
 
     const result = messages.find((m) => m.role === "toolResult");
-    expect(result?.text).toBe("改写: hi");
+    expect(result?.text).toBe("rewritten: hi");
     expect(result?.terminate).toBe(true);
   });
 
-  it("tool_execution_* 事件：start/end 必发，update 在 onUpdate 时发", async () => {
-    const llm = new ScriptedLlm([toolStream([{ id: "c1", name: "echo", args: { text: "hi" } }]), textStream("完成")]);
+  it("tool_execution_* events: start/end always emitted, update emitted on onUpdate", async () => {
+    const llm = new ScriptedLlm([toolStream([{ id: "c1", name: "echo", args: { text: "hi" } }]), textStream("done")]);
     const recorder = new EventRecorder();
     await runAgentLoop([{ role: "user", text: "hi" }], baseContext(), { model: "m" }, llm, recorder.sink);
 
@@ -166,36 +166,36 @@ describe("Tool Runtime（03 章）", () => {
     expect(types).not.toContain("tool_execution_update"); // echo 不调 onUpdate
   });
 
-  it("onUpdate：工具执行中 partial 更新 → tool_execution_update 事件", async () => {
+  it("onUpdate: partial update during tool execution → tool_execution_update event", async () => {
     const streaming: Tool = {
       name: "slow",
-      description: "分步执行",
+      description: "Runs in steps",
       parameters: { type: "object", properties: {} },
       async execute(_args, onUpdate) {
-        onUpdate?.({ content: "第一步完成" });
-        onUpdate?.({ content: "第二步完成" });
-        return { content: "全部完成" };
+        onUpdate?.({ content: "step 1 done" });
+        onUpdate?.({ content: "step 2 done" });
+        return { content: "all done" };
       },
     };
-    const llm = new ScriptedLlm([toolStream([{ id: "c1", name: "slow", args: {} }]), textStream("完成")]);
+    const llm = new ScriptedLlm([toolStream([{ id: "c1", name: "slow", args: {} }]), textStream("done")]);
     const recorder = new EventRecorder();
     await runAgentLoop([{ role: "user", text: "hi" }], baseContext([streaming]), { model: "m" }, llm, recorder.sink);
 
     const updates = recorder.toolEvents.filter((e) => e.type === "tool_execution_update");
     expect(updates).toHaveLength(2);
     if (updates[0]?.type === "tool_execution_update") {
-      expect(updates[0].partialResult).toMatchObject({ content: "第一步完成" });
+      expect(updates[0].partialResult).toMatchObject({ content: "step 1 done" });
     }
   });
 
-  it("normalize：details/usage/terminate/addedToolNames 进入工具结果消息", async () => {
+  it("normalize: details/usage/terminate/addedToolNames end up in the tool result message", async () => {
     const rich: Tool = {
       name: "rich",
-      description: "返回结构化结果",
+      description: "Returns a structured result",
       parameters: { type: "object", properties: {} },
       async execute() {
         return {
-          content: "处理完成",
+          content: "processing done",
           details: { rows: 42 },
           usage: { inputTokens: 10, outputTokens: 5 },
           terminate: true,
@@ -203,12 +203,12 @@ describe("Tool Runtime（03 章）", () => {
         };
       },
     };
-    const llm = new ScriptedLlm([toolStream([{ id: "c1", name: "rich", args: {} }]), textStream("完成")]);
+    const llm = new ScriptedLlm([toolStream([{ id: "c1", name: "rich", args: {} }]), textStream("done")]);
     const messages = await runAgentLoop([{ role: "user", text: "hi" }], baseContext([rich]), { model: "m" }, llm, () => {});
 
     const result = messages.find((m) => m.role === "toolResult");
     expect(result).toMatchObject({
-      text: "处理完成",
+      text: "processing done",
       details: { rows: 42 },
       usage: { inputTokens: 10, outputTokens: 5 },
       terminate: true,
@@ -217,10 +217,10 @@ describe("Tool Runtime（03 章）", () => {
     });
   });
 
-  it("prepareArguments：兼容层把模型原始参数转为工具期望格式", async () => {
+  it("prepareArguments: a compatibility layer converts the model's raw arguments into the format the tool expects", async () => {
     const lenient: Tool<{ text: string }> = {
       name: "echo2",
-      description: "接受 { input } 或 { text }",
+      description: "Accepts { input } or { text }",
       // parameters 描述转换后的形状：校验发生在 prepare 之后（Pi L617-618）
       parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
       prepareArguments: (args) => {
@@ -231,19 +231,19 @@ describe("Tool Runtime（03 章）", () => {
         return { content: `echo2: ${text}` };
       },
     };
-    const llm = new ScriptedLlm([toolStream([{ id: "c1", name: "echo2", args: { input: "兼容" } }]), textStream("完成")]);
+    const llm = new ScriptedLlm([toolStream([{ id: "c1", name: "echo2", args: { input: "compat" } }]), textStream("done")]);
     const messages = await runAgentLoop([{ role: "user", text: "hi" }], baseContext([lenient]), { model: "m" }, llm, () => {});
 
-    expect(messages.find((m) => m.role === "toolResult")?.text).toBe("echo2: 兼容");
+    expect(messages.find((m) => m.role === "toolResult")?.text).toBe("echo2: compat");
   });
 
-  it("批终止：整批全部 terminate 才停；仅部分 terminate 则继续", async () => {
+  it("batch termination: stop only if the whole batch terminates; continue if only some do", async () => {
     const stopping: Tool = {
       name: "stop",
-      description: "建议停止",
+      description: "Suggests stopping",
       parameters: { type: "object", properties: {} },
       async execute() {
-        return { content: "建议停", terminate: true };
+        return { content: "suggest stop", terminate: true };
       },
     };
 
@@ -257,27 +257,27 @@ describe("Tool Runtime（03 章）", () => {
     // 场景 B：一个 terminate、一个不 terminate → 继续循环
     const partialStop = new ScriptedLlm([
       toolStream([{ id: "c1", name: "stop", args: {} }, { id: "c2", name: "echo", args: { text: "hi" } }]),
-      textStream("继续后完成"),
+      textStream("Done after continuing"),
     ]);
     const messages = await runAgentLoop([{ role: "user", text: "hi" }], baseContext([stopping, echo]), { model: "m" }, partialStop, () => {});
     expect(partialStop.callCount).toBe(2);
-    expect(messages.at(-1)).toMatchObject({ role: "assistant", text: "继续后完成" });
+    expect(messages.at(-1)).toMatchObject({ role: "assistant", text: "Done after continuing" });
   });
 
-  it("正常闭环仍工作：echo → calculator → 最终文本（回归）", async () => {
+  it("normal loop still works: echo → calculator → final text (regression)", async () => {
     const llm = new ScriptedLlm([
-      toolStream([{ id: "c1", name: "echo", args: { text: "开始" } }]),
+      toolStream([{ id: "c1", name: "echo", args: { text: "start" } }]),
       toolStream([{ id: "c2", name: "calculator", args: { a: 1, b: 2 } }]),
       textStream("3"),
     ]);
-    const messages = await agentLoop([{ role: "user", text: "依次执行" }], baseContext(), { model: "m" }, llm);
+    const messages = await agentLoop([{ role: "user", text: "Run them in order" }], baseContext(), { model: "m" }, llm);
     const result = await messages.result();
 
     expect(result.at(-1)).toMatchObject({ role: "assistant", text: "3" });
     expect(result.filter((m) => m.role === "toolResult").length).toBe(2);
   });
 
-  it("beforeToolCall 抛错：错误结果、工具不执行、start/end 配对、不击穿循环（Pi L616-667）", async () => {
+  it("beforeToolCall throws: error result, tool not executed, start/end paired, the loop is not broken (Pi L616-667)", async () => {
     let executed = 0;
     const guarded: Tool = {
       ...echo,
@@ -286,7 +286,7 @@ describe("Tool Runtime（03 章）", () => {
         return echo.execute(args);
       },
     };
-    const llm = new ScriptedLlm([toolStream([{ id: "c1", name: "echo", args: { text: "hi" } }]), textStream("继续")]);
+    const llm = new ScriptedLlm([toolStream([{ id: "c1", name: "echo", args: { text: "hi" } }]), textStream("continue")]);
     const recorder = new EventRecorder();
     const messages = await runAgentLoop(
       [{ role: "user", text: "hi" }],
@@ -294,7 +294,7 @@ describe("Tool Runtime（03 章）", () => {
       {
         model: "m",
         beforeToolCall: async () => {
-          throw new Error("钩子炸了");
+          throw new Error("hook blew up");
         },
       },
       llm,
@@ -304,7 +304,7 @@ describe("Tool Runtime（03 章）", () => {
     expect(executed).toBe(0); // 钩子抛错发生在 execute 之前
     expect(messages.find((m) => m.role === "toolResult")).toMatchObject({
       isError: true,
-      text: "beforeToolCall 钩子抛错: 钩子炸了",
+      text: "beforeToolCall hook threw: hook blew up",
     });
     const starts = recorder.toolEvents.filter((e) => e.type === "tool_execution_start");
     const ends = recorder.toolEvents.filter((e) => e.type === "tool_execution_end");
@@ -314,7 +314,7 @@ describe("Tool Runtime（03 章）", () => {
     expect(recorder.types.at(-1)).toBe("agent_end");
   });
 
-  it("afterToolCall 抛错：执行已完成、结果转错误、end 与 toolResult 一致、不击穿批次（Pi L747-750）", async () => {
+  it("afterToolCall throws: execution already completed, the result becomes an error, end matches toolResult, the batch is not broken (Pi L747-750)", async () => {
     let executed = 0;
     const guarded: Tool = {
       ...echo,
@@ -328,7 +328,7 @@ describe("Tool Runtime（03 章）", () => {
         { id: "c1", name: "echo", args: { text: "hi" } },
         { id: "c2", name: "echo", args: { text: "b" } },
       ]),
-      textStream("继续"),
+      textStream("continue"),
     ]);
     const recorder = new EventRecorder();
     const messages = await runAgentLoop(
@@ -337,7 +337,7 @@ describe("Tool Runtime（03 章）", () => {
       {
         model: "m",
         afterToolCall: async () => {
-          throw new Error("改写炸了");
+          throw new Error("override blew up");
         },
       },
       llm,
@@ -348,17 +348,17 @@ describe("Tool Runtime（03 章）", () => {
     const results = messages.filter((m) => m.role === "toolResult");
     expect(results).toHaveLength(2);
     for (const r of results) {
-      expect(r).toMatchObject({ isError: true, text: "改写炸了" }); // 原成功结果不得进 history
+      expect(r).toMatchObject({ isError: true, text: "override blew up" }); // 原成功结果不得进 history
     }
     const ends = recorder.toolEvents.filter((e) => e.type === "tool_execution_end");
     expect(ends).toHaveLength(2);
     if (ends[0]?.type === "tool_execution_end") {
-      expect(ends[0]).toMatchObject({ isError: true, result: { content: "改写炸了" } }); // end 与最终 toolResult 一致
+      expect(ends[0]).toMatchObject({ isError: true, result: { content: "override blew up" } }); // end 与最终 toolResult 一致
     }
     expect(llm.callCount).toBe(2); // 不击穿批次/循环
   });
 
-  it("not-found：tool_execution_start 在 lookup 之前发生，start/end 各一次，工具不执行（Pi L445-450 + L608-614）", async () => {
+  it("not-found: tool_execution_start happens before lookup, start/end once each, tool not executed (Pi L445-450 + L608-614)", async () => {
     let executed = 0;
     const guarded: Tool = {
       ...echo,
@@ -367,7 +367,7 @@ describe("Tool Runtime（03 章）", () => {
         return echo.execute(args);
       },
     };
-    const llm = new ScriptedLlm([toolStream([{ id: "c1", name: "ghost", args: {} }]), textStream("继续")]);
+    const llm = new ScriptedLlm([toolStream([{ id: "c1", name: "ghost", args: {} }]), textStream("continue")]);
     const recorder = new EventRecorder();
     const messages = await runAgentLoop([{ role: "user", text: "hi" }], baseContext([guarded]), { model: "m" }, llm, recorder.sink);
 
@@ -387,7 +387,7 @@ describe("Tool Runtime（03 章）", () => {
     expect(executed).toBe(0);
   });
 
-  it("signal 中途 abort：首个工具后 break，第二个不执行，结果入史并收尾（Pi L478-480）", async () => {
+  it("signal aborted mid-run: break after the first tool, the second is not executed, the result is added to history and the run wraps up (Pi L478-480)", async () => {
     const controller = new AbortController();
     const executed: string[] = [];
     const first: Tool = {
@@ -430,7 +430,7 @@ describe("Tool Runtime（03 章）", () => {
     ]);
     const recorder = new EventRecorder();
     const messages = await runAgentLoop(
-      [{ role: "user", text: "两个工具" }],
+      [{ role: "user", text: "Two tools" }],
       baseContext([first, second]),
       { model: "m" },
       llm,
@@ -452,19 +452,19 @@ describe("Tool Runtime（03 章）", () => {
     expect(messages.at(-1)).toMatchObject({ role: "assistant", stopReason: "aborted" });
   });
 
-  it("message 事件快照隔离：消费者改动 event.message 不污染 history 与后续 LLM 请求", async () => {
-    const llm = new ScriptedLlm([toolStream([{ id: "c1", name: "echo", args: { text: "hi" } }]), textStream("完成")]);
+  it("message event snapshot isolation: a consumer mutating event.message does not pollute history or later LLM requests", async () => {
+    const llm = new ScriptedLlm([toolStream([{ id: "c1", name: "echo", args: { text: "hi" } }]), textStream("done")]);
     const mutatingSink: AgentEventSink = (event) => {
       // 消费者恶意改动事件 payload：快照隔离前，raw-reference 位点会被直接污染内部 history
       if (event.type === "message_end") {
-        event.message.text = "被污染";
+        event.message.text = "polluted";
         event.message.isError = true;
       }
     };
-    const messages = await runAgentLoop([{ role: "user", text: "回显" }], baseContext(), { model: "m" }, llm, mutatingSink);
+    const messages = await runAgentLoop([{ role: "user", text: "Echo" }], baseContext(), { model: "m" }, llm, mutatingSink);
 
     expect(messages.find((m) => m.role === "toolResult")).toMatchObject({ text: "hi", isError: false });
-    expect(messages.at(-1)?.text).toBe("完成"); // assistant 最终消息同样未被污染
+    expect(messages.at(-1)?.text).toBe("done"); // assistant 最终消息同样未被污染
     const secondRequest = llm.inputs[1]; // 第二轮 LLM 请求（请求时刻快照）
     expect(secondRequest.messages.find((m) => m.role === "toolResult")).toMatchObject({ text: "hi", isError: false });
   });

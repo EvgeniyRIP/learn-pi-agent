@@ -7,10 +7,10 @@ import type { Tool } from "./types.ts";
 export function createEchoTool(): Tool<{ text: string }> {
   return {
     name: "echo",
-    description: "原样返回你传入的 text 字段",
+    description: "Return the text field exactly as given",
     parameters: {
       type: "object",
-      properties: { text: { type: "string", description: "要回显的文本" } },
+      properties: { text: { type: "string", description: "Text to echo back" } },
       required: ["text"],
     },
     async execute({ text }) {
@@ -22,12 +22,12 @@ export function createEchoTool(): Tool<{ text: string }> {
 export function createCalculatorTool(): Tool<{ a: number; b: number }> {
   return {
     name: "calculator",
-    description: "计算两个数的和 a + b",
+    description: "Compute the sum of two numbers, a + b",
     parameters: {
       type: "object",
       properties: {
-        a: { type: "number", description: "第一个加数" },
-        b: { type: "number", description: "第二个加数" },
+        a: { type: "number", description: "First addend" },
+        b: { type: "number", description: "Second addend" },
       },
       required: ["a", "b"],
     },

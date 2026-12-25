@@ -76,7 +76,7 @@ const calculator = createCalculatorTool();
 function slowTool(name: string, delayMs: number): Tool {
   return {
     name,
-    description: `${delayMs}ms 后完成`,
+    description: `Completes after ${delayMs}ms`,
     parameters: { type: "object", properties: {} },
     async execute() {
       await new Promise((resolve) => setTimeout(resolve, delayMs));
@@ -86,18 +86,18 @@ function slowTool(name: string, delayMs: number): Tool {
 }
 
 function baseContext(tools: Tool[] = [echo, calculator]): AgentContext {
-  return { systemPrompt: "助手", messages: [], tools };
+  return { systemPrompt: "Assistant", messages: [], tools };
 }
 
-describe("Parallel Tool Execution（04 章）", () => {
-  it("默认并行：全部 tool_execution_start 先发，随后才出现第一个 end（两阶段结构）", async () => {
+describe("Parallel Tool Execution (Chapter 04)", () => {
+  it("parallel by default: all tool_execution_start events come first, only then the first end (two-phase structure)", async () => {
     const llm = new ScriptedLlm([
       toolStream([
         { id: "c1", name: "fast1", args: {} },
         { id: "c2", name: "slow200", args: {} },
         { id: "c3", name: "fast2", args: {} },
       ]),
-      textStream("完成"),
+      textStream("done"),
     ]);
     const recorder = new EventRecorder();
     await runAgentLoop(
@@ -120,7 +120,7 @@ describe("Parallel Tool Execution（04 章）", () => {
     expect(lastStartIdx).toBeLessThan(firstEndIdx);
   });
 
-  it("end 事件按完成顺序，toolResult 消息按 assistant 源顺序", async () => {
+  it("end events in completion order, toolResult messages in assistant source order", async () => {
     // 源顺序：fast1(10ms) → slow200(200ms) → fast2(10ms)
     const llm = new ScriptedLlm([
       toolStream([
@@ -128,7 +128,7 @@ describe("Parallel Tool Execution（04 章）", () => {
         { id: "c2", name: "slow200", args: {} },
         { id: "c3", name: "fast2", args: {} },
       ]),
-      textStream("完成"),
+      textStream("done"),
     ]);
     const recorder = new EventRecorder();
     const messages = await runAgentLoop(
@@ -150,13 +150,13 @@ describe("Parallel Tool Execution（04 章）", () => {
     expect(resultNames).toEqual(["fast1", "slow200", "fast2"]);
   });
 
-  it("分流：config.toolExecution = sequential → 串行（end 顺序 = 源顺序）", async () => {
+  it("dispatch: config.toolExecution = sequential → sequential (end order = source order)", async () => {
     const llm = new ScriptedLlm([
       toolStream([
         { id: "c1", name: "fast1", args: {} },
         { id: "c2", name: "slow200", args: {} },
       ]),
-      textStream("完成"),
+      textStream("done"),
     ]);
     const recorder = new EventRecorder();
     await runAgentLoop(
@@ -171,14 +171,14 @@ describe("Parallel Tool Execution（04 章）", () => {
     expect(endOrder).toEqual(["fast1", "slow200"]);
   });
 
-  it("工具级 executionMode：一个 sequential 工具 → 整批串行（Pi L419-421）", async () => {
+  it("tool-level executionMode: one sequential tool → the whole batch runs sequentially (Pi L419-421)", async () => {
     const sequentialTool: Tool = { ...echo, executionMode: "sequential" };
     const llm = new ScriptedLlm([
       toolStream([
         { id: "c1", name: "echo", args: { text: "a" } },
         { id: "c2", name: "calculator", args: { a: 1, b: 2 } },
       ]),
-      textStream("完成"),
+      textStream("done"),
     ]);
     const recorder = new EventRecorder();
     await runAgentLoop(
@@ -193,13 +193,13 @@ describe("Parallel Tool Execution（04 章）", () => {
     expect(endOrder).toEqual(["echo", "calculator"]);
   });
 
-  it("immediate 失败：批中一个未找到 → 就地收尾，其余并发执行", async () => {
+  it("immediate failure: one tool in the batch not found → finalized in place, the rest run concurrently", async () => {
     const llm = new ScriptedLlm([
       toolStream([
         { id: "c1", name: "unknown", args: {} },
         { id: "c2", name: "calculator", args: { a: 1, b: 2 } },
       ]),
-      textStream("继续"),
+      textStream("continue"),
     ]);
     const recorder = new EventRecorder();
     const messages = await runAgentLoop(
@@ -218,13 +218,13 @@ describe("Parallel Tool Execution（04 章）", () => {
     expect(llm.callCount).toBe(2);
   });
 
-  it("immediate 消息事件按源序：unknown 在第二位时其消息事件在 calculator 之后（Pi L543-548）", async () => {
+  it("immediate message events in source order: when unknown is second, its message events come after calculator (Pi L543-548)", async () => {
     const llm = new ScriptedLlm([
       toolStream([
         { id: "c1", name: "calculator", args: { a: 1, b: 2 } },
         { id: "c2", name: "unknown", args: {} },
       ]),
-      textStream("继续"),
+      textStream("continue"),
     ]);
     const recorder = new EventRecorder();
     await runAgentLoop(
@@ -241,11 +241,11 @@ describe("Parallel Tool Execution（04 章）", () => {
     expect(msgStarts.map((e) => e.message.toolName)).toEqual(["calculator", "unknown"]);
   });
 
-  it("AbortSignal：已 abort 的 signal → 剩余工具不再 prepare/执行（Pi L516-518/L629-654）", async () => {
+  it("AbortSignal: an already-aborted signal → remaining tools are not prepared/executed (Pi L516-518/L629-654)", async () => {
     const executed: string[] = [];
     const guardTool: Tool = {
       name: "guard",
-      description: "记录执行",
+      description: "Records execution",
       parameters: { type: "object", properties: {} },
       async execute(args: never, _onUpdate?: (p: { content: string }) => void, signal?: AbortSignal) {
         if (signal?.aborted) {
@@ -260,7 +260,7 @@ describe("Parallel Tool Execution（04 章）", () => {
         { id: "c1", name: "echo", args: { text: "x" } },
         { id: "c2", name: "guard", args: {} },
       ]),
-      textStream("继续"),
+      textStream("continue"),
     ]);
     const aborted = new AbortController();
     aborted.abort();
@@ -277,13 +277,13 @@ describe("Parallel Tool Execution（04 章）", () => {
     expect(llm.callCount).toBe(2);  // 错误结果回传后循环继续
   });
 
-  it("延续：并行下整批全部 terminate 才停", async () => {
+  it("carried over: in parallel mode, stop only if the whole batch terminates", async () => {
     const stopping: Tool = {
       name: "stop",
-      description: "建议停止",
+      description: "Suggests stopping",
       parameters: { type: "object", properties: {} },
       async execute() {
-        return { content: "停", terminate: true };
+        return { content: "stop", terminate: true };
       },
     };
     const llm = new ScriptedLlm([
@@ -299,19 +299,19 @@ describe("Parallel Tool Execution（04 章）", () => {
     expect(recorder.types.at(-1)).toBe("agent_end");
   });
 
-  it("回归：正常闭环 echo → calculator → 文本（并行默认）", async () => {
+  it("regression: normal loop echo → calculator → text (parallel by default)", async () => {
     const llm = new ScriptedLlm([
-      toolStream([{ id: "c1", name: "echo", args: { text: "开始" } }]),
+      toolStream([{ id: "c1", name: "echo", args: { text: "start" } }]),
       toolStream([{ id: "c2", name: "calculator", args: { a: 1, b: 2 } }]),
       textStream("3"),
     ]);
-    const messages = await runAgentLoop([{ role: "user", text: "依次执行" }], baseContext(), { model: "m" }, llm, () => {});
+    const messages = await runAgentLoop([{ role: "user", text: "Run them in order" }], baseContext(), { model: "m" }, llm, () => {});
 
     expect(messages.at(-1)).toMatchObject({ role: "assistant", text: "3" });
     expect(messages.filter((m) => m.role === "toolResult").length).toBe(2);
   });
 
-  it("prepare 阶段严格串行：hook 按源序逐个完成且互不重叠，全部完成后 execute 才开始（两阶段结构）", async () => {
+  it("prepare phase is strictly sequential: hooks finish one by one in source order without overlapping, execute starts only after all complete (two-phase structure)", async () => {
     const timeline: string[] = [];
     let hookDepth = 0;
     let hookOverlap = false;
@@ -321,7 +321,7 @@ describe("Parallel Tool Execution（04 章）", () => {
 
     const mkTool = (name: string): Tool => ({
       name,
-      description: "记录执行",
+      description: "Records execution",
       parameters: { type: "object", properties: {} },
       async execute() {
         timeline.push(`${name}-exec-start`);
@@ -340,7 +340,7 @@ describe("Parallel Tool Execution（04 章）", () => {
         { id: "B", name: "tB", args: {} },
         { id: "C", name: "tC", args: {} },
       ]),
-      textStream("完成"),
+      textStream("done"),
     ]);
     await runAgentLoop(
       [{ role: "user", text: "hi" }],
@@ -375,7 +375,7 @@ describe("Parallel Tool Execution（04 章）", () => {
     expect(execOverlap).toBe(true);
   });
 
-  it("并行 batch 全局顺序：immediate 的 end 在 prepare 阶段，其余 end 按完成序，全部 end 先于全部消息，消息按源序（Pi L532 + L543-548）", async () => {
+  it("parallel batch global order: immediate ends during the prepare phase, other ends in completion order, all ends before all messages, messages in source order (Pi L532 + L543-548)", async () => {
     const timeline: string[] = [];
     const sink: AgentEventSink = (event) => {
       switch (event.type) {
@@ -399,7 +399,7 @@ describe("Parallel Tool Execution（04 章）", () => {
         { id: "B", name: "ghost", args: {} },
         { id: "C", name: "fastC", args: {} },
       ]),
-      textStream("继续"),
+      textStream("continue"),
     ]);
     await runAgentLoop(
       [{ role: "user", text: "hi" }],

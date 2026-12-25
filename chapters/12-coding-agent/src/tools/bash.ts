@@ -28,12 +28,12 @@ const MAX_TIMEOUT_SECONDS = 2_147_483;
 export function createBashTool(cwd: string): Tool<{ command: string; timeout?: number }> {
   return {
     name: "bash",
-    description: "在项目目录执行 shell 命令。返回 stdout 与 stderr 合并输出。可选 timeout（秒）。",
+    description: "Run a shell command in the project directory. Returns stdout and stderr merged. Optional timeout (seconds).",
     parameters: {
       type: "object",
       properties: {
-        command: { type: "string", description: "要执行的 shell 命令" },
-        timeout: { type: "number", description: "超时秒数（可选，默认不限制）" },
+        command: { type: "string", description: "Shell command to run" },
+        timeout: { type: "number", description: "Timeout in seconds (optional, no limit by default)" },
       },
       required: ["command"],
     },
@@ -63,28 +63,28 @@ export function createBashTool(cwd: string): Tool<{ command: string; timeout?: n
         });
         child.on("error", (error) => {
           clearTimeout(timer);
-          reject(new Error(`无法启动 shell: ${error.message}`));
+          reject(new Error(`cannot start shell: ${error.message}`));
         });
         child.on("close", (code) => {
           clearTimeout(timer);
           if (timedOut) {
-            reject(new Error(`${output}\n\n命令在 ${args.timeout} 秒后超时`));
+            reject(new Error(`${output}\n\ncommand timed out after ${args.timeout} seconds`));
             return;
           }
           if (signal?.aborted) {
-            reject(new Error(`${output}\n\n命令被中止`));
+            reject(new Error(`${output}\n\ncommand aborted`));
             return;
           }
           const truncated = output.length > BASH_MAX_BYTES;
           const body = truncated
-            ? `（输出截断，仅保留最后 ${BASH_MAX_BYTES} 字节）\n${output.slice(-BASH_MAX_BYTES)}`
+            ? `(output truncated, keeping only the last ${BASH_MAX_BYTES} bytes)\n${output.slice(-BASH_MAX_BYTES)}`
             : output;
           if (code !== 0) {
-            reject(new Error(`${body}\n\n命令退出码 ${code}`));
+            reject(new Error(`${body}\n\ncommand exit code ${code}`));
             return;
           }
           resolve({
-            content: body || "(无输出)",
+            content: body || "(no output)",
             details: truncated ? { truncation: { truncated: true } } : undefined,
           });
         });
@@ -97,9 +97,9 @@ export function createBashTool(cwd: string): Tool<{ command: string; timeout?: n
 function validateTimeout(timeout: number | undefined): void {
   if (timeout === undefined) return;
   if (!Number.isFinite(timeout) || timeout <= 0) {
-    throw new Error("无效的 timeout：必须是正数秒");
+    throw new Error("invalid timeout: must be a positive number of seconds");
   }
   if (timeout > MAX_TIMEOUT_SECONDS) {
-    throw new Error(`无效的 timeout：最大 ${MAX_TIMEOUT_SECONDS} 秒`);
+    throw new Error(`invalid timeout: maximum is ${MAX_TIMEOUT_SECONDS} seconds`);
   }
 }

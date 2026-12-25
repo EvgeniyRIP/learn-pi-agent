@@ -13,7 +13,7 @@ import { agentLoop } from "./agent-loop.ts";
 async function main(): Promise<void> {
   const model = process.env.CLAUDE_MODEL;
   if (!model) {
-    throw new Error("请设置 CLAUDE_MODEL 环境变量指定要使用的模型");
+    throw new Error("Set the CLAUDE_MODEL environment variable to choose a model");
   }
 
   let steeringCalls = 0;
@@ -27,8 +27,8 @@ async function main(): Promise<void> {
     getSteeringMessages: async () => {
       steeringCalls++;
       if (steeringCalls === 2) {
-        console.log("\n[steering] 首个回合结束后，用户发来: 「顺便回显 hello」（下一回合生效）");
-        return [{ role: "user", text: "顺便把 hello 回显给我" }];
+        console.log("\n[steering] After the first turn, the user sends: \"also echo hello\" (takes effect next turn)");
+        return [{ role: "user", text: "Also echo hello back to me" }];
       }
       return [];
     },
@@ -37,16 +37,16 @@ async function main(): Promise<void> {
     getFollowUpMessages: async () => {
       followUpCalls++;
       if (followUpCalls === 1) {
-        console.log("\n[follow-up] agent 即将退出，用户补发: 「再算 100-40」");
-        return [{ role: "user", text: "再算一下 100 减 40 等于多少" }];
+        console.log("\n[follow-up] The agent is about to exit; the user follows up: \"now compute 100-40\"");
+        return [{ role: "user", text: "Now compute what 100 minus 40 is" }];
       }
       return [];
     },
   };
 
   const stream = agentLoop(
-    [{ role: "user", text: "请计算 12 + 30 等于多少？" }],
-    { systemPrompt: "你是一个计算助手，回答要简洁。", messages: [], tools: [createEchoTool(), createCalculatorTool()] },
+    [{ role: "user", text: "Please compute: what is 12 + 30?" }],
+    { systemPrompt: "You are a calculation assistant. Keep your answers concise.", messages: [], tools: [createEchoTool(), createCalculatorTool()] },
     config,
     new AnthropicLlmAdapter(),
   );
@@ -54,7 +54,7 @@ async function main(): Promise<void> {
   for await (const event of stream) {
     switch (event.type) {
       case "turn_start":
-        console.log("-- 回合开始");
+        console.log("-- turn start");
         break;
       case "message_start": {
         const m = event.message;
@@ -62,10 +62,10 @@ async function main(): Promise<void> {
         break;
       }
       case "tool_execution_end":
-        console.log(`· 工具: ${event.toolName} → ${event.result.content}`);
+        console.log(`· tool: ${event.toolName} → ${event.result.content}`);
         break;
       case "turn_end":
-        console.log(`-- 回合结束`);
+        console.log(`-- turn end`);
         break;
       case "agent_end":
         console.log("== agent_end");
@@ -76,10 +76,10 @@ async function main(): Promise<void> {
   }
 
   const messages = await stream.result();
-  console.log(`\n=== 最终回复: ${messages.at(-1)?.text ?? "(无)"}`);
+  console.log(`\n=== Final reply: ${messages.at(-1)?.text ?? "(none)"}`);
 }
 
 main().catch((error: unknown) => {
-  console.error("\n演示失败:", error instanceof Error ? error.message : String(error));
+  console.error("\nDemo failed:", error instanceof Error ? error.message : String(error));
   process.exit(1);
 });

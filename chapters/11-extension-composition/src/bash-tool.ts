@@ -12,15 +12,15 @@ import type { Tool } from "../../00-minimal-llm-call/src/index.ts";
 export function createBashTool(): Tool<{ command: string }> {
   return {
     name: "bash",
-    description: "执行 shell 命令",
+    description: "Run a shell command",
     parameters: {
       type: "object",
-      properties: { command: { type: "string", description: "要执行的命令" } },
+      properties: { command: { type: "string", description: "Command to run" } },
       required: ["command"],
     },
     async execute(args) {
       const stdout = execFileSync("/bin/sh", ["-c", args.command], { encoding: "utf-8", timeout: 5000 });
-      return { content: stdout.trim() || "(无输出)" };
+      return { content: stdout.trim() || "(no output)" };
     },
   };
 }

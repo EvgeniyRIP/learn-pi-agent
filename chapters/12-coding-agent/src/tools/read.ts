@@ -26,13 +26,13 @@ export function createReadFileTool(cwd: string): Tool<{ path: string; offset?: n
   return {
     name: "read_file",
     description:
-      "读取文件内容（文本）。可用 offset/limit 按行切片；超长输出截断并提示续读 offset。读取失败返回错误结果。",
+      "Read file content (text). Use offset/limit to slice by lines; long output is truncated with a hint for the offset to continue from. Returns an error result if reading fails.",
     parameters: {
       type: "object",
       properties: {
-        path: { type: "string", description: "要读取的文件路径（相对或绝对）" },
-        offset: { type: "number", description: "起始行号（1 起，默认第 1 行）" },
-        limit: { type: "number", description: "最多读取的行数" },
+        path: { type: "string", description: "Path of the file to read (relative or absolute)" },
+        offset: { type: "number", description: "Starting line number (1-based, default line 1)" },
+        limit: { type: "number", description: "Maximum number of lines to read" },
       },
       required: ["path"],
     },
@@ -42,13 +42,13 @@ export function createReadFileTool(cwd: string): Tool<{ path: string; offset?: n
       try {
         content = await readFile(absolutePath, "utf-8");
       } catch (error) {
-        throw new Error(`无法读取文件: ${args.path}（${describeError(error)}）`);
+        throw new Error(`cannot read file: ${args.path} (${describeError(error)})`);
       }
       const allLines = content.split("\n");
       const startLine = args.offset ? Math.max(0, args.offset - 1) : 0;
       const startLineDisplay = startLine + 1;
       if (startLine >= allLines.length) {
-        throw new Error(`偏移 ${args.offset} 超出文件末尾（共 ${allLines.length} 行）`);
+        throw new Error(`offset ${args.offset} is beyond end of file (${allLines.length} lines total)`);
       }
       const endLine = args.limit !== undefined ? Math.min(startLine + args.limit, allLines.length) : allLines.length;
       const selected = allLines.slice(startLine, endLine);
@@ -57,9 +57,9 @@ export function createReadFileTool(cwd: string): Tool<{ path: string; offset?: n
       let output = text;
       if (truncated) {
         const shownEnd = startLineDisplay + keptLines - 1;
-        output += `\n\n[显示第 ${startLineDisplay}-${shownEnd} 行，共 ${allLines.length} 行（上限 ${READ_MAX_LINES} 行 / ${READ_MAX_BYTES / 1024}KB）。用 offset=${shownEnd + 1} 继续。]`;
+        output += `\n\n[Showing lines ${startLineDisplay}-${shownEnd} of ${allLines.length} (limit ${READ_MAX_LINES} lines / ${READ_MAX_BYTES / 1024}KB). Use offset=${shownEnd + 1} to continue.]`;
       } else if (args.limit !== undefined && endLine < allLines.length) {
-        output += `\n\n[文件还有 ${allLines.length - endLine} 行。用 offset=${endLine + 1} 继续。]`;
+        output += `\n\n[${allLines.length - endLine} more lines in file. Use offset=${endLine + 1} to continue.]`;
       }
       return {
         content: output,

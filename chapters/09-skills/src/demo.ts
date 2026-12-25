@@ -18,10 +18,10 @@ const SKILL_FILE = fileURLToPath(new URL("../skills/calc.md", import.meta.url));
 function unlockTool(): Tool {
   return {
     name: "unlock_echo",
-    description: "解锁 echo 工具（解锁后可用）",
+    description: "Unlock the echo tool (available after unlocking)",
     parameters: { type: "object", properties: {} },
     async execute() {
-      return { content: "echo 已解锁", addedToolNames: ["echo"] };
+      return { content: "echo unlocked", addedToolNames: ["echo"] };
     },
   };
 }
@@ -30,10 +30,10 @@ function unlockTool(): Tool {
 function readSkillTool(): Tool {
   return {
     name: "read_skill",
-    description: "读取技能文件（参数为技能目录中的 location）",
+    description: "Read a skill file (the argument is the location from the skill catalog)",
     parameters: {
       type: "object",
-      properties: { path: { type: "string", description: "技能文件路径" } },
+      properties: { path: { type: "string", description: "Skill file path" } },
       required: ["path"],
     },
     async execute(args: { path: string }) {
@@ -45,25 +45,25 @@ function readSkillTool(): Tool {
 async function main(): Promise<void> {
   const model = process.env.CLAUDE_MODEL;
   if (!model) {
-    throw new Error("请设置 CLAUDE_MODEL 环境变量指定要使用的模型");
+    throw new Error("Set the CLAUDE_MODEL environment variable to choose a model");
   }
 
   const llm = new AnthropicLlmAdapter();
   const registry = createToolRegistry([createEchoTool()]);
 
   // 技能目录进系统提示词（Pi formatSkillsForSystemPrompt：只列 name/description/location）
-  const calcSkill = loadSkillFromFile(SKILL_FILE, "calc", "处理算术计算");
+  const calcSkill = loadSkillFromFile(SKILL_FILE, "calc", "Handle arithmetic calculations");
   const skillsBlock = formatSkillsForSystemPrompt([calcSkill]);
-  const systemPrompt = `你是一个计算助手。\n${skillsBlock}`;
+  const systemPrompt = `You are a calculation assistant.\n${skillsBlock}`;
 
-  console.log("=== 系统提示词（技能目录，content 不在其中）===");
+  console.log("=== System prompt (skill catalog, content not included) ===");
   console.log(skillsBlock + "\n");
 
   const messages = await runAgentLoop(
     [
       {
         role: "user",
-        text: "先用 unlock_echo 解锁 echo，然后回显「你好」，再计算 12 + 30。计算前请先读取 calc 技能文件。",
+        text: "First use unlock_echo to unlock echo, then echo \"Hello\", then compute 12 + 30. Read the calc skill file before calculating.",
       },
     ],
     { systemPrompt, messages: [], tools: [createCalculatorTool(), unlockTool(), readSkillTool()] },
@@ -74,16 +74,16 @@ async function main(): Promise<void> {
     llm,
     (event) => {
       if (event.type === "tool_execution_end") {
-        const tag = event.result.addedToolNames?.length ? `（解锁了 ${event.result.addedToolNames.join(",")}）` : "";
-        console.log(`· 工具: ${event.toolName} → ${event.result.content}${tag}`);
+        const tag = event.result.addedToolNames?.length ? ` (unlocked ${event.result.addedToolNames.join(",")})` : "";
+        console.log(`· Tool: ${event.toolName} → ${event.result.content}${tag}`);
       }
     },
   );
 
-  console.log(`\n=== 最终回复: ${messages.at(-1)?.text ?? "(无)"}`);
+  console.log(`\n=== Final reply: ${messages.at(-1)?.text ?? "(none)"}`);
 }
 
 main().catch((error: unknown) => {
-  console.error("\n演示失败:", error instanceof Error ? error.message : String(error));
+  console.error("\nDemo failed:", error instanceof Error ? error.message : String(error));
   process.exit(1);
 });

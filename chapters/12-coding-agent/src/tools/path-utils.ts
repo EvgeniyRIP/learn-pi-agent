@@ -14,7 +14,7 @@ export function resolveToolPath(cwd: string, inputPath: string): string {
 /** 错误对象 → 可读描述（Node 系统错误带 code，如 ENOENT）。 */
 export function describeError(error: unknown): string {
   if (error instanceof Error && "code" in error) {
-    return `错误码 ${(error as NodeJS.ErrnoException).code}`;
+    return `error code ${(error as NodeJS.ErrnoException).code}`;
   }
   return error instanceof Error ? error.message : String(error);
 }

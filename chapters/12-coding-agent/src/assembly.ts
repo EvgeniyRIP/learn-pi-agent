@@ -75,7 +75,7 @@ export async function createCodingAgent(options: CodingAgentOptions): Promise<Co
 
   // 09 层：system prompt 构造（技能目录 + 工具清单；Pi buildSystemPrompt，agent-session.ts L963）
   const skillsBlock = formatSkillsForSystemPrompt(options.skills);
-  const systemPrompt = [options.systemPromptPrefix ?? "你是一个编码助手。", skillsBlock, `可用工具：${toolNames.join(" / ")}`]
+  const systemPrompt = [options.systemPromptPrefix ?? "You are a coding assistant.", skillsBlock, `Available tools: ${toolNames.join(" / ")}`]
     .filter(Boolean)
     .join("\n\n");
 

@@ -21,12 +21,12 @@ import { describeError, resolveToolPath } from "./path-utils.ts";
 export function createWriteFileTool(cwd: string): Tool<{ path: string; content: string }> {
   return {
     name: "write_file",
-    description: "写入文件内容。文件不存在则创建，存在则覆盖。自动创建父目录。",
+    description: "Write file content. Creates the file if it does not exist, overwrites it otherwise. Creates parent directories automatically.",
     parameters: {
       type: "object",
       properties: {
-        path: { type: "string", description: "要写入的文件路径（相对或绝对）" },
-        content: { type: "string", description: "写入的完整内容" },
+        path: { type: "string", description: "Path of the file to write (relative or absolute)" },
+        content: { type: "string", description: "Full content to write" },
       },
       required: ["path", "content"],
     },
@@ -36,9 +36,9 @@ export function createWriteFileTool(cwd: string): Tool<{ path: string; content: 
         await mkdir(dirname(absolutePath), { recursive: true });
         await writeFile(absolutePath, args.content, "utf-8");
       } catch (error) {
-        throw new Error(`无法写入文件: ${args.path}（${describeError(error)}）`);
+        throw new Error(`cannot write file: ${args.path} (${describeError(error)})`);
       }
-      return { content: `成功写入 ${args.content.length} 字节到 ${args.path}` };
+      return { content: `Successfully wrote ${args.content.length} bytes to ${args.path}` };
     },
   };
 }

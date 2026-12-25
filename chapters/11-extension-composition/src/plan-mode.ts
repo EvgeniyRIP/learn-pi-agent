@@ -73,7 +73,7 @@ export default function (pi: ExtensionAPI, options: PlanModeOptions = {}): void 
   }
 
   pi.registerCommand("plan", {
-    description: "切换 plan 模式（只读探索）",
+    description: "Toggle plan mode (read-only exploration)",
     handler: async (_args, ctx) => {
       enabled = !enabled;
       if (enabled) {
@@ -85,7 +85,7 @@ export default function (pi: ExtensionAPI, options: PlanModeOptions = {}): void 
         ctx.setActiveTools(toolsBeforePlanMode ?? ctx.getActiveTools());
         toolsBeforePlanMode = undefined;
       }
-      console.log(`[plan] ${enabled ? "只读模式已开启（mutation 工具被禁用）" : "只读模式已关闭"}`);
+      console.log(`[plan] ${enabled ? "read-only mode enabled (mutation tools disabled)" : "read-only mode disabled"}`);
     },
   });
 
@@ -93,7 +93,7 @@ export default function (pi: ExtensionAPI, options: PlanModeOptions = {}): void 
     if (!enabled || event.toolCall.name !== "bash") return undefined;
     const command = String((event.args as { command?: unknown }).command ?? "");
     if (!isSafeCommand(command)) {
-      return { block: true, reason: `plan 模式：命令不在白名单（${command}）。用 /plan 关闭只读模式后执行。` };
+      return { block: true, reason: `plan mode: command not in allowlist (${command}). Run /plan to leave read-only mode, then retry.` };
     }
     return undefined;
   });
@@ -103,7 +103,7 @@ export default function (pi: ExtensionAPI, options: PlanModeOptions = {}): void 
     if (!enabled) return undefined;
     return [
       ...messages,
-      { role: "user" as const, text: "[PLAN MODE ACTIVE] 只读探索模式：不能修改文件。先调研，再输出带编号的 Plan: 节。" },
+      { role: "user" as const, text: "[PLAN MODE ACTIVE] Read-only exploration mode: you cannot modify files. Research first, then output a numbered Plan: section." },
     ];
   });
 }

@@ -10,13 +10,13 @@ import { agentLoop } from "./agent-loop.ts";
 async function main(): Promise<void> {
   const model = process.env.CLAUDE_MODEL;
   if (!model) {
-    throw new Error("请设置 CLAUDE_MODEL 环境变量指定要使用的模型");
+    throw new Error("Set the CLAUDE_MODEL environment variable to choose a model");
   }
 
   const llm = new AnthropicLlmAdapter();
   const stream = agentLoop(
-    [{ role: "user", text: "请计算 12 + 30 等于多少？" }],
-    { systemPrompt: "你是一个计算助手，只能使用提供的工具回答问题，回答要简洁。", messages: [], tools: createDemoTools() },
+    [{ role: "user", text: "What is 12 + 30?" }],
+    { systemPrompt: "You are a calculator assistant. Answer only by using the provided tools, and keep answers concise.", messages: [], tools: createDemoTools() },
     { model },
     llm,
   );
@@ -29,7 +29,7 @@ async function main(): Promise<void> {
         console.log(`\n== ${event.type}`);
         break;
       case "turn_start":
-        console.log("  -- 回合开始");
+        console.log("  -- turn start");
         break;
       case "message_update":
         // 真实 adapter 只对 text_delta 产出 update（工具调用轮无增量事件，到达以 toolResult 消息为准）
@@ -40,23 +40,23 @@ async function main(): Promise<void> {
       case "message_start": {
         const m = event.message;
         if (m.role === "user") console.log(`    · user: ${m.text}`);
-        if (m.role === "toolResult") console.log(`    · toolResult: ${m.toolName}: ${m.text}${m.isError ? "（错误）" : ""}`);
+        if (m.role === "toolResult") console.log(`    · toolResult: ${m.toolName}: ${m.text}${m.isError ? " (error)" : ""}`);
         break;
       }
       case "message_end":
         if (event.message.role === "assistant" && event.message.text) console.log("");
         break;
       case "turn_end":
-        console.log(`  -- 回合结束（toolResults: ${event.toolResults.length}）`);
+        console.log(`  -- turn end (toolResults: ${event.toolResults.length})`);
         break;
     }
   }
 
   const messages = await stream.result();
-  console.log(`\n=== 最终回复: ${messages.at(-1)?.text ?? "(无)"}`);
+  console.log(`\n=== Final reply: ${messages.at(-1)?.text ?? "(none)"}`);
 }
 
 main().catch((error: unknown) => {
-  console.error("\n演示失败:", error instanceof Error ? error.message : String(error));
+  console.error("\nDemo failed:", error instanceof Error ? error.message : String(error));
   process.exit(1);
 });

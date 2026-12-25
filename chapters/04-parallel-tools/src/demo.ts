@@ -12,11 +12,11 @@ import { agentLoop } from "./agent-loop.ts";
 function slowTool(name: string, delayMs: number): Tool {
   return {
     name,
-    description: `${delayMs}ms 后完成`,
+    description: `Completes after ${delayMs}ms`,
     parameters: { type: "object", properties: {} },
     async execute() {
       await new Promise((resolve) => setTimeout(resolve, delayMs));
-      return { content: `${name} 完成（${delayMs}ms）` };
+      return { content: `${name} done (${delayMs}ms)` };
     },
   };
 }
@@ -24,18 +24,18 @@ function slowTool(name: string, delayMs: number): Tool {
 async function main(): Promise<void> {
   const model = process.env.CLAUDE_MODEL;
   if (!model) {
-    throw new Error("请设置 CLAUDE_MODEL 环境变量指定要使用的模型");
+    throw new Error("Set the CLAUDE_MODEL environment variable to choose a model");
   }
 
   const stream = agentLoop(
     [
       {
         role: "user",
-        text: "请依次执行三个任务：1) 计算 12+30；2) 回显「并行」；3) 用 slow 工具（它会延迟）。然后总结结果。",
+        text: "Do three tasks in order: 1) compute 12+30; 2) echo 'parallel'; 3) use the slow tool (it has a delay). Then summarize the results.",
       },
     ],
     {
-      systemPrompt: "你是一个计算助手，回答要简洁。",
+      systemPrompt: "You are a calculator assistant. Keep answers concise.",
       messages: [],
       tools: [createEchoTool(), createCalculatorTool(), slowTool("slow", 800)],
     },
@@ -48,18 +48,18 @@ async function main(): Promise<void> {
   for await (const event of stream) {
     switch (event.type) {
       case "turn_start":
-        console.log("  -- 回合开始");
+        console.log("  -- turn start");
         break;
       case "tool_execution_start":
-        console.log(`    · 开始: ${event.toolName}`);
+        console.log(`    · start: ${event.toolName}`);
         break;
       case "tool_execution_end":
-        console.log(`    · 结束: ${event.toolName} → ${event.isError ? "（错误）" : event.result.content}（+${Date.now() - startTime}ms）`);
+        console.log(`    · end: ${event.toolName} → ${event.isError ? "(error)" : event.result.content} (+${Date.now() - startTime}ms)`);
         break;
       case "message_start": {
         const m = event.message;
         if (m.role === "toolResult") {
-          console.log(`      · toolResult 消息: ${m.toolName}`);
+          console.log(`      · toolResult message: ${m.toolName}`);
         }
         break;
       }
@@ -67,7 +67,7 @@ async function main(): Promise<void> {
         if (event.toolResults.length > 1) {
           sawMultiToolBatch = true;
         }
-        console.log(`  -- 回合结束（toolResults: ${event.toolResults.length}）`);
+        console.log(`  -- turn end (toolResults: ${event.toolResults.length})`);
         break;
       case "agent_end":
         console.log("\n== agent_end");
@@ -78,17 +78,17 @@ async function main(): Promise<void> {
   }
 
   const messages = await stream.result();
-  console.log(`\n=== 最终回复: ${messages.at(-1)?.text ?? "(无)"}`);
-  console.log(`总耗时: ${Date.now() - startTime}ms`);
+  console.log(`\n=== Final reply: ${messages.at(-1)?.text ?? "(none)"}`);
+  console.log(`Total time: ${Date.now() - startTime}ms`);
   // 只有真实出现 multi-tool batch 时才给出并行说明；双顺序的稳定证据由测试提供
   if (sawMultiToolBatch) {
-    console.log("本轮出现了并行批次：总耗时应接近最慢工具而非累加（双顺序见测试）。");
+    console.log("A parallel batch occurred: total time should be close to the slowest tool, not the sum (both orders are covered by the tests).");
   } else {
-    console.log("本次模型未在同一轮生成多个工具调用，未触发并行批次（双顺序由测试锁定）。");
+    console.log("The model did not produce multiple tool calls in a single turn this time, so no parallel batch was triggered (both orders are locked in by the tests).");
   }
 }
 
 main().catch((error: unknown) => {
-  console.error("\n演示失败:", error instanceof Error ? error.message : String(error));
+  console.error("\nDemo failed:", error instanceof Error ? error.message : String(error));
   process.exit(1);
 });

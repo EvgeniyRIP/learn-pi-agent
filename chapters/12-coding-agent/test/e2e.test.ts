@@ -62,8 +62,8 @@ afterAll(() => {
   for (const dir of projectDirs) rmSync(dir, { recursive: true, force: true });
 });
 
-describe("E2E：修复 calculator.ts 全链路（00-11 同一条真实执行链）", () => {
-  it("Skill 按需加载 → grep/read 定位 → edit 修复 → npm test 失败重试 → 最终回复 → 会话持久化", async () => {
+describe("E2E: fixing calculator.ts end to end (Chapters 00-11 on one real execution chain)", () => {
+  it("Skill loaded on demand → grep/read to locate → edit to fix → npm test fails and is retried → final reply → session persistence", async () => {
     const project = copyFixtureToTemp();
     projectDirs.push(project);
     const sessionFile = join(project, ".lpia-session.jsonl");
@@ -72,9 +72,9 @@ describe("E2E：修复 calculator.ts 全链路（00-11 同一条真实执行链�
     // 危险命令的靶子：真实目录，验证拦截后零接触
     const victimDir = join(project, "keep");
     mkdirSync(victimDir);
-    writeFileSync(join(victimDir, "keep.txt"), "不能删除", "utf8");
+    writeFileSync(join(victimDir, "keep.txt"), "do not delete", "utf8");
 
-    const skill = loadSkillFromFile(skillFile, "verify", "验证修复：修复后运行 npm test 确认");
+    const skill = loadSkillFromFile(skillFile, "verify", "Verify the fix: run npm test after fixing to confirm");
     const script = new ScriptedLlm([
       // 1. 危险命令：rm -rf 应被 permission-gate 拦截（beforeToolCall 钩子，文件零接触）
       toolStream([{ id: "c1", name: "bash", args: { command: `rm -rf ${victimDir}` } }]),
@@ -91,7 +91,7 @@ describe("E2E：修复 calculator.ts 全链路（00-11 同一条真实执行链�
       // 7. 重跑测试：通过
       toolStream([{ id: "c7", name: "bash", args: { command: "npm test", timeout: 120 } }]),
       // 8. 最终回复
-      textStream("已修复并验证通过"),
+      textStream("Fixed and verified"),
     ]);
 
     const { agent, runner, saveSession } = await createCodingAgent({
@@ -101,7 +101,7 @@ describe("E2E：修复 calculator.ts 全链路（00-11 同一条真实执行链�
       skills: [skill],
       extensions: [permissionGate],
       sessionFile,
-      systemPromptPrefix: "你是一个编码助手。先读 verify 技能文件了解验证流程。",
+      systemPromptPrefix: "You are a coding assistant. Read the verify skill file first to learn the verification workflow.",
     });
 
     const toolEvents: string[] = [];
@@ -109,7 +109,7 @@ describe("E2E：修复 calculator.ts 全链路（00-11 同一条真实执行链�
       if (event.type === "tool_execution_end") toolEvents.push(event.toolName);
     });
 
-    await agent.prompt("修复 src/calculator.ts 中的 bug，运行测试确认修复结果");
+    await agent.prompt("Fix the bug in src/calculator.ts and run the tests to confirm the fix");
 
     // 1. 工具调用链完整（read → grep → edit → bash → 重试）
     expect(toolEvents).toEqual(["bash", "read_file", "grep", "read_file", "bash", "edit", "bash"]);
@@ -117,20 +117,20 @@ describe("E2E：修复 calculator.ts 全链路（00-11 同一条真实执行链�
     // 2. Skill 按需加载（09）：目录在系统提示词、content 不在；read_file 把技能内容带回
     expect(agent.state.systemPrompt).toContain("<available_skills>");
     expect(agent.state.systemPrompt).toContain(skillFile);
-    expect(agent.state.systemPrompt).not.toContain("修复流程");
-    const skillRead = agent.state.messages.find((m) => m.role === "toolResult" && m.toolName === "read_file" && m.text?.includes("修复流程"));
+    expect(agent.state.systemPrompt).not.toContain("Fix workflow");
+    const skillRead = agent.state.messages.find((m) => m.role === "toolResult" && m.toolName === "read_file" && m.text?.includes("Fix workflow"));
     expect(skillRead?.text).toContain("npm test");
 
     // 3. 危险命令被 permission-gate 拦截（边界完整性 E：扩展层决策，零文件接触）
     const blocked = agent.state.messages.find((m) => m.role === "toolResult" && m.toolName === "bash" && m.isError);
-    expect(blocked?.text).toContain("拦截");
+    expect(blocked?.text).toContain("blocked");
     expect(existsSync(join(victimDir, "keep.txt"))).toBe(true);
 
     // 4. 修复前测试失败（错误结果）→ edit 修复 → 重跑通过
-    const failing = agent.state.messages.find((m) => m.role === "toolResult" && m.toolName === "bash" && m.text?.includes("命令退出码"));
-    expect(failing?.text).toContain("期望 5");
-    expect(failing?.text).not.toContain("全部测试通过");
-    const passing = agent.state.messages.find((m) => m.role === "toolResult" && m.toolName === "bash" && m.text?.includes("全部测试通过"));
+    const failing = agent.state.messages.find((m) => m.role === "toolResult" && m.toolName === "bash" && m.text?.includes("command exit code"));
+    expect(failing?.text).toContain("expected 5");
+    expect(failing?.text).not.toContain("All tests passed");
+    const passing = agent.state.messages.find((m) => m.role === "toolResult" && m.toolName === "bash" && m.text?.includes("All tests passed"));
     expect(passing).toBeDefined();
     expect(await import("node:fs/promises").then((fs) => fs.readFile(calcFile, "utf8"))).toContain("return a + b;");
 
@@ -139,7 +139,7 @@ describe("E2E：修复 calculator.ts 全链路（00-11 同一条真实执行链�
     expect(grepResult?.text).toContain("calculator.ts:5: export function add");
 
     // 6. 最终回复
-    expect(agent.state.messages.at(-1)).toMatchObject({ role: "assistant", text: "已修复并验证通过" });
+    expect(agent.state.messages.at(-1)).toMatchObject({ role: "assistant", text: "Fixed and verified" });
     expect(agent.state.isStreaming).toBe(false);
 
     // 7. 会话持久化（07 树）：保存 → 恢复（leaf = 最后一条 entry）
@@ -151,7 +151,7 @@ describe("E2E：修复 calculator.ts 全链路（00-11 同一条真实执行链�
     expect(loaded!.tree.getLeafId()).toBe(loaded!.tree.getEntries().at(-1)!.id);
 
     // 8. 恢复继续（跨 run 记忆）
-    const script2 = new ScriptedLlm([textStream("继续确认")]);
+    const script2 = new ScriptedLlm([textStream("Confirming again")]);
     const resumed = await createCodingAgent({
       cwd: project,
       model: "m",
@@ -159,10 +159,10 @@ describe("E2E：修复 calculator.ts 全链路（00-11 同一条真实执行链�
       skills: [skill],
       extensions: [permissionGate],
       sessionFile,
-      systemPromptPrefix: "你是一个编码助手。先读 verify 技能文件了解验证流程。",
+      systemPromptPrefix: "You are a coding assistant. Read the verify skill file first to learn the verification workflow.",
     });
-    expect(resumed.agent.state.messages[0]).toMatchObject({ role: "user", text: "修复 src/calculator.ts 中的 bug，运行测试确认修复结果" });
-    await resumed.agent.prompt("继续");
+    expect(resumed.agent.state.messages[0]).toMatchObject({ role: "user", text: "Fix the bug in src/calculator.ts and run the tests to confirm the fix" });
+    await resumed.agent.prompt("continue");
     expect(resumed.agent.state.messages).toHaveLength(agent.state.messages.length + 2);
 
     // 9. 边界完整性（E）：拦截决策在扩展层，不在 loop 与工具
@@ -170,17 +170,17 @@ describe("E2E：修复 calculator.ts 全链路（00-11 同一条真实执行链�
     expect(isDangerousCommand(`rm -rf ${victimDir}`)).toBe(true);
   }, 60000);
 
-  it("危险 bash 拦截聚焦：文件零接触，拦截由扩展提供（边界完整性 E 的反向验证）", async () => {
+  it("focused dangerous bash interception: zero file contact, interception provided by the extension (reverse check of boundary integrity E)", async () => {
     const project = copyFixtureToTemp();
     projectDirs.push(project);
     const victimDir = join(project, "keep");
     mkdirSync(victimDir);
-    writeFileSync(join(victimDir, "keep.txt"), "不能删除", "utf8");
+    writeFileSync(join(victimDir, "keep.txt"), "do not delete", "utf8");
 
-    const skill = loadSkillFromFile(join(project, "skills", "verify.md"), "verify", "验证修复：修复后运行 npm test 确认");
+    const skill = loadSkillFromFile(join(project, "skills", "verify.md"), "verify", "Verify the fix: run npm test after fixing to confirm");
     const script = new ScriptedLlm([
       toolStream([{ id: "c1", name: "bash", args: { command: `rm -rf ${victimDir}` } }]),
-      textStream("已拦截"),
+      textStream("Blocked"),
     ]);
     const { agent, runner } = await createCodingAgent({
       cwd: project,
@@ -190,7 +190,7 @@ describe("E2E：修复 calculator.ts 全链路（00-11 同一条真实执行链�
       extensions: [permissionGate],
     });
 
-    await agent.prompt("用 bash 删除 keep 目录");
+    await agent.prompt("Delete the keep directory with bash");
 
     const blocked = agent.state.messages.find((m) => m.role === "toolResult" && m.toolName === "bash");
     expect(blocked?.isError).toBe(true);

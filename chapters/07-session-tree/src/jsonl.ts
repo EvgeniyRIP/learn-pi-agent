@@ -63,7 +63,7 @@ export function loadTree(file: string): { header: TreeSessionHeader; tree: TreeS
     try {
       entries.push(JSON.parse(line) as Entry);
     } catch {
-      console.warn("会话文件存在损坏行，已跳过:", line.slice(0, 60));
+      console.warn("session file has corrupted lines, skipped:", line.slice(0, 60));
     }
   }
   const tree = new TreeSession();

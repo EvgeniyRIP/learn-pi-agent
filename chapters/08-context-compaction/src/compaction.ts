@@ -23,8 +23,8 @@ import { TreeSession, type Entry, sessionEntryToContextMessages } from "./sessio
 
 /** 摘要生成用的系统提示（Pi SUMMARIZATION_SYSTEM_PROMPT 的教学最小版）。 */
 const SUMMARIZATION_SYSTEM_PROMPT =
-  "你是一个对话摘要助手。阅读用户与 AI 助手的对话，产出一段结构化摘要。" +
-  "保留关键事实、文件路径、函数名、工具调用结果与错误信息。用简洁的中文总结。";
+  "You are a conversation summarization assistant. Read the conversation between the user and the AI assistant and produce a structured summary. " +
+  "Keep key facts, file paths, function names, tool call results, and error messages. Write the summary concisely in English.";
 
 /** 压缩设置（Pi CompactionSettings L126-130 的教学子集；trigger 简化）。 */
 export interface CompactionSettings {

@@ -55,7 +55,7 @@ function failedStream(stopReason: "aborted" | "error"): AssistantMessageEvent[] 
       partial: {
         role: "assistant",
         stopReason,
-        errorMessage: stopReason === "error" ? "请求失败" : "请求已中止",
+        errorMessage: stopReason === "error" ? "request failed" : "request aborted",
       },
     },
   ];
@@ -79,18 +79,18 @@ class EventRecorder {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function baseContext(tools: Tool[]): AgentContext {
-  return { systemPrompt: "助手", messages: [], tools: [createEchoTool(), ...tools] };
+  return { systemPrompt: "assistant", messages: [], tools: [createEchoTool(), ...tools] };
 }
 
 function userTextsAt(llm: ScriptedLlm, callIndex: number): string[] {
   return llm.seenHistories[callIndex]?.filter((m) => m.role === "user").map((m) => m.text ?? "") ?? [];
 }
 
-describe("error / aborted stopReason 早退（Pi L196-200）", () => {
+describe("error / aborted stopReason exits early (Pi L196-200)", () => {
   it.each([
     { stopReason: "aborted" as const, label: "aborted" },
     { stopReason: "error" as const, label: "error" },
-  ])("stopReason=$label：turn_end + agent_end，跳过轮末 steering 与 follow-up", async ({ stopReason }) => {
+  ])("stopReason=$label: turn_end + agent_end, skipping end-of-turn steering and follow-up", async ({ stopReason }) => {
     let steeringPolls = 0;
     let followUpPolls = 0;
     const config: AgentLoopConfig = {
@@ -101,12 +101,12 @@ describe("error / aborted stopReason 早退（Pi L196-200）", () => {
       },
       getFollowUpMessages: async () => {
         followUpPolls++;
-        return [{ role: "user", text: "不应被查询" }];
+        return [{ role: "user", text: "should not be polled" }];
       },
     };
     const llm = new ScriptedLlm([failedStream(stopReason)]);
     const recorder = new EventRecorder();
-    await runAgentLoop([{ role: "user", text: "任务" }], baseContext([]), config, llm, recorder.sink);
+    await runAgentLoop([{ role: "user", text: "task" }], baseContext([]), config, llm, recorder.sink);
 
     // LLM 只调用一次；无额外 turn
     expect(llm.callCount).toBe(1);
@@ -121,12 +121,12 @@ describe("error / aborted stopReason 早退（Pi L196-200）", () => {
   });
 });
 
-describe("工具执行中 abort 后的 steering 语义", () => {
-  it("steering 不打断当前工具；轮末取点照常；下一 LLM 以 aborted 收尾；follow-up 不再查询", async () => {
+describe("steering semantics after abort during tool execution", () => {
+  it("steering does not interrupt the current tool; end-of-turn poll runs as usual; the next LLM call ends as aborted; follow-up is no longer polled", async () => {
     const controller = new AbortController();
     const abortingTool: Tool = {
       name: "slow-abort",
-      description: "慢工具",
+      description: "slow tool",
       parameters: { type: "object", properties: {} },
       execute: async (_args, _onUpdate, signal) => {
         // 模拟外部 abort 在工具执行期间到达（确定性：工具自身观察 signal）
@@ -142,11 +142,11 @@ describe("工具执行中 abort 后的 steering 语义", () => {
       model: "m",
       getSteeringMessages: async () => {
         steeringPolls++;
-        return steeringPolls === 2 ? [{ role: "user", text: "改查 D" }] : [];
+        return steeringPolls === 2 ? [{ role: "user", text: "look up D instead" }] : [];
       },
       getFollowUpMessages: async () => {
         followUpPolls++;
-        return [{ role: "user", text: "不应被查询" }];
+        return [{ role: "user", text: "should not be polled" }];
       },
     };
     const llm = new ScriptedLlm([
@@ -155,7 +155,7 @@ describe("工具执行中 abort 后的 steering 语义", () => {
     ]);
     const recorder = new EventRecorder();
     const messages = await runAgentLoop(
-      [{ role: "user", text: "查 A" }],
+      [{ role: "user", text: "look up A" }],
       baseContext([abortingTool]),
       config,
       llm,
@@ -168,12 +168,12 @@ describe("工具执行中 abort 后的 steering 语义", () => {
     const toolResultMsg = recorder.indexOf((e) => e.type === "message_start" && e.message.role === "toolResult");
     // 2. turn_end 在 steering 消息事件之前
     const firstTurnEnd = recorder.indexOf((e) => e.type === "turn_end");
-    const steeringMsg = recorder.indexOf((e) => e.type === "message_start" && e.message.text === "改查 D");
+    const steeringMsg = recorder.indexOf((e) => e.type === "message_start" && e.message.text === "look up D instead");
     expect(toolEnd).toBeLessThan(steeringMsg);
     expect(toolResultMsg).toBeLessThan(firstTurnEnd);
     expect(firstTurnEnd).toBeLessThan(steeringMsg);
     // 3. steering 进入下一次 LLM input
-    expect(userTextsAt(llm, 1)).toContain("改查 D");
+    expect(userTextsAt(llm, 1)).toContain("look up D instead");
     // 4. 轮末 steering poll 照常发生（初始 + 回合 1 轮末）；follow-up 不再查询
     expect(steeringPolls).toBe(2);
     expect(followUpPolls).toBe(0);
@@ -185,12 +185,12 @@ describe("工具执行中 abort 后的 steering 语义", () => {
   });
 });
 
-describe("abort + inner 正常退出后的 follow-up", () => {
-  it("follow-up 被查询并注入新 turn，但 aborted run 不能被复活", async () => {
+describe("follow-up after abort + normal inner-loop exit", () => {
+  it("follow-up is polled and injected into a new turn, but an aborted run cannot be revived", async () => {
     const controller = new AbortController();
     const terminateTool: Tool = {
       name: "term-on-abort",
-      description: "工具",
+      description: "tool",
       parameters: { type: "object", properties: {} },
       execute: async (_args, _onUpdate, signal) => {
         controller.abort();
@@ -210,7 +210,7 @@ describe("abort + inner 正常退出后的 follow-up", () => {
       },
       getFollowUpMessages: async () => {
         followUpPolls++;
-        return followUpPolls === 1 ? [{ role: "user", text: "再总结" }] : [];
+        return followUpPolls === 1 ? [{ role: "user", text: "summarize again" }] : [];
       },
     };
     const llm = new ScriptedLlm([
@@ -219,7 +219,7 @@ describe("abort + inner 正常退出后的 follow-up", () => {
     ]);
     const recorder = new EventRecorder();
     const messages = await runAgentLoop(
-      [{ role: "user", text: "跑" }],
+      [{ role: "user", text: "run" }],
       baseContext([terminateTool]),
       config,
       llm,
@@ -230,12 +230,12 @@ describe("abort + inner 正常退出后的 follow-up", () => {
     // 1. follow-up 确实被查询（恰好一次）
     expect(followUpPolls).toBe(1);
     // 2. agent_end 尚未发出：follow-up 消息事件在 agent_end 之前
-    const followUpMsg = recorder.indexOf((e) => e.type === "message_start" && e.message.text === "再总结");
+    const followUpMsg = recorder.indexOf((e) => e.type === "message_start" && e.message.text === "summarize again");
     const agentEnd = recorder.indexOf((e) => e.type === "agent_end");
     expect(followUpMsg).toBeLessThan(agentEnd);
     // 3+4. follow-up 注入新 turn，下一次 LLM input 能看到
     expect(recorder.types.filter((t) => t === "turn_start")).toHaveLength(2);
-    expect(userTextsAt(llm, 1)).toContain("再总结");
+    expect(userTextsAt(llm, 1)).toContain("summarize again");
     // 5. signal 已 aborted → 下一 LLM 以 aborted 收尾
     expect(messages.at(-1)).toMatchObject({ role: "assistant", stopReason: "aborted" });
     // 6. agent_end 恰一次

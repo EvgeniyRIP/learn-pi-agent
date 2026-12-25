@@ -79,7 +79,7 @@ export class ExtensionRunner {
       } catch (error) {
         // discard：临时注册区整体丢弃（Pi load.discard() 的教学版）
         console.warn(
-          `扩展工厂执行失败，其注册全部丢弃:`,
+          `extension factory failed, all its registrations discarded:`,
           error instanceof Error ? error.message : String(error),
         );
       }
@@ -102,7 +102,7 @@ export class ExtensionRunner {
         results.push(await handler(event, ctx));
       } catch (error) {
         // 扩展 handler 抛错不击穿循环（Pi runner 的错误监听；教学简化为警告）
-        console.warn(`扩展事件 ${type} handler 抛错:`, error instanceof Error ? error.message : String(error));
+        console.warn(`extension event ${type} handler threw:`, error instanceof Error ? error.message : String(error));
       }
     }
     return results;
@@ -123,7 +123,7 @@ export class ExtensionRunner {
           return { block: true, reason: verdict.reason };
         }
       } catch (error) {
-        console.warn(`扩展事件 tool_call handler 抛错:`, error instanceof Error ? error.message : String(error));
+        console.warn(`extension event tool_call handler threw:`, error instanceof Error ? error.message : String(error));
       }
     }
     return undefined;
@@ -142,7 +142,7 @@ export class ExtensionRunner {
           current = result;
         }
       } catch (error) {
-        console.warn(`扩展事件 context handler 抛错:`, error instanceof Error ? error.message : String(error));
+        console.warn(`extension event context handler threw:`, error instanceof Error ? error.message : String(error));
       }
     }
     return current;

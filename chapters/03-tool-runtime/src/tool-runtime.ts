@@ -64,14 +64,14 @@ export async function executeToolCall(
     try {
       args = tool.prepareArguments(toolCall.arguments);
     } catch (error) {
-      return immediateOutcome(toolCall, `参数转换失败: ${messageOf(error)}`, false, emit);
+      return immediateOutcome(toolCall, `argument preparation failed: ${messageOf(error)}`, false, emit);
     }
   }
 
   // 2. validate：schema 校验（Pi L618）。校验失败在 execute 之前被发现，不会把脏参数塞进工具。
   const validation = validateToolArguments(tool, args);
   if (!validation.ok) {
-    return immediateOutcome(toolCall, `参数校验失败: ${validation.error}`, false, emit);
+    return immediateOutcome(toolCall, `argument validation failed: ${validation.error}`, false, emit);
   }
 
   // Pi L629-635：abort 后不再继续 prepare（Operation aborted 语义）
@@ -86,10 +86,10 @@ export async function executeToolCall(
       before = await config.beforeToolCall({ assistantMessage, toolCall, args, context });
     } catch (error) {
       // Pi L616-667：钩子抛错 → immediate 错误结果，不击穿批次
-      return immediateOutcome(toolCall, `beforeToolCall 钩子抛错: ${messageOf(error)}`, false, emit);
+      return immediateOutcome(toolCall, `beforeToolCall hook threw: ${messageOf(error)}`, false, emit);
     }
     if (before?.block) {
-      return immediateOutcome(toolCall, before.reason || "工具执行被阻止", before.terminate === true, emit);
+      return immediateOutcome(toolCall, before.reason || "tool execution blocked", before.terminate === true, emit);
     }
   }
 

@@ -7,10 +7,10 @@ import type { ExtensionAPI } from "../src/extension-api.ts";
 export default function (pi: ExtensionAPI): void {
   pi.registerTool({
     name: "hello",
-    description: "向指定名字打招呼",
+    description: "Greet the given name",
     parameters: {
       type: "object",
-      properties: { name: { type: "string", description: "要问候的名字" } },
+      properties: { name: { type: "string", description: "Name to greet" } },
       required: ["name"],
     },
     async execute(args) {

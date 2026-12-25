@@ -28,21 +28,21 @@ const DEMO_TOOLS = ["bash", "calculator", "subagent"];
 async function main(): Promise<void> {
   const model = process.env.CLAUDE_MODEL;
   if (!model) {
-    throw new Error("请设置 CLAUDE_MODEL 环境变量指定要使用的模型");
+    throw new Error("Set the CLAUDE_MODEL environment variable to choose a model");
   }
 
   // 1. 加载三个案例扩展（全部走 10 章 runtime，零 Core 改动）
   const config: RuntimeConfig = { model, activeTools: [...DEMO_TOOLS] };
   const runner = new ExtensionRunner({ cwd: process.cwd(), config, session: new TreeSession() });
   await runner.load([permissionGate, planMode, subagent]);
-  console.log("=== 三个案例扩展已加载（全部走 10 章 runtime）===");
-  console.log("· 命令:", runner.getCommands().map((c) => `/${c.name}`).join(", "));
+  console.log("=== Three case-study extensions loaded (all via the Chapter 10 runtime) ===");
+  console.log("· Commands:", runner.getCommands().map((c) => `/${c.name}`).join(", "));
 
   // 2. 组装：07 Agent + 扩展钩子 + 工具运行时绑定。组装层持有完整工具宇宙；
   //    Extension 只经 ctx.setActiveTools 动作生效，永远不拿到 Agent 实例。
   const allTools: Tool[] = [createBashTool(), createCalculatorTool(), ...runner.getRegisteredTools()];
   const agent = new Agent({
-    systemPrompt: "你是一个助手。可用工具：bash（执行命令）、calculator（计算）、subagent（委托子 agent）。",
+    systemPrompt: "You are an assistant. Available tools: bash (run commands), calculator (compute), subagent (delegate to a sub-agent).",
     tools: [...allTools],
     llm: new AnthropicLlmAdapter(),
     config: { model, ...createExtensionAwareConfig(runner) },
@@ -55,43 +55,43 @@ async function main(): Promise<void> {
   });
   agent.subscribe((event) => {
     if (event.type === "tool_execution_end") {
-      console.log(`· 工具: ${event.toolName} → ${event.result.content}${event.isError ? "（被拦截）" : ""}`);
+      console.log(`· Tool: ${event.toolName} → ${event.result.content}${event.isError ? " (blocked)" : ""}`);
     }
     if (event.type === "message_end" && event.message.role === "assistant" && event.message.text) {
-      console.log(`· 回复: ${event.message.text}`);
+      console.log(`· Reply: ${event.message.text}`);
     }
   });
-  console.log("· 初始工具（provider 可见）:", agent.state.tools.map((t) => (t as Tool).name).join(", "));
+  console.log("· Initial tools (provider-visible):", agent.state.tools.map((t) => (t as Tool).name).join(", "));
 
   // 3. 案例一：permission-gate（No permission popups → extension）
-  console.log("\n=== 案例一：permission-gate（No permission popups → extension）===");
+  console.log("\n=== Case 1: permission-gate (No permission popups → extension) ===");
   await agent.prompt(
-    "先用 bash 执行 rm -rf /tmp/learn-pi-agent-demo-remove-me（permission-gate 会拦截），然后用 bash 执行 echo hello 确认命令仍然可用。",
+    "First use bash to run rm -rf /tmp/learn-pi-agent-demo-remove-me (permission-gate will block it), then use bash to run echo hello to confirm commands still work.",
   );
 
   // 4. 案例二：plan-mode（No plan mode → extension）
-  console.log("\n=== 案例二：plan-mode（No plan mode → extension）===");
+  console.log("\n=== Case 2: plan-mode (No plan mode → extension) ===");
   await runner.runCommand("plan");
-  console.log(`· 同一 Agent 工具列表（/plan 后）: ${agent.state.tools.map((t) => (t as Tool).name).join(", ")}`);
+  console.log(`· Same Agent tool list (after /plan): ${agent.state.tools.map((t) => (t as Tool).name).join(", ")}`);
   await agent.prompt(
-    "现在是只读探索模式：先用 bash 执行 ls -la，再尝试用 bash 执行 rm -rf /tmp/learn-pi-agent-demo-remove-me（应该被 plan 模式拦截）。",
+    "You are now in read-only exploration mode: first use bash to run ls -la, then try to use bash to run rm -rf /tmp/learn-pi-agent-demo-remove-me (plan mode should block it).",
   );
   await runner.runCommand("plan");
-  console.log(`· 同一 Agent 工具列表（/plan 退出后）: ${agent.state.tools.map((t) => (t as Tool).name).join(", ")}`);
+  console.log(`· Same Agent tool list (after exiting /plan): ${agent.state.tools.map((t) => (t as Tool).name).join(", ")}`);
 
   // 5. 案例三：subagent（No sub-agents → extension）
-  console.log("\n=== 案例三：subagent（No sub-agents → extension）===");
+  console.log("\n=== Case 3: subagent (No sub-agents → extension) ===");
   await agent.prompt(
-    "把任务委托给 subagent：「调研 learn-pi-agent 项目里 chapters 目录下的章节数量并总结结构」；收到子 agent 回复后转告我。",
+    "Delegate this task to subagent: 'Find out how many chapters are under the chapters directory of the learn-pi-agent project and summarize the structure'; once you get the sub-agent's reply, relay it to me.",
   );
 
   // 6. 结论：策略由扩展组合提供，核心循环保持不变。
-  console.log("\n=== 扩展组合完成：核心循环保持不变 ===");
-  console.log("三个工作流全部由 10 章 Extension Runtime 提供（on/registerTool/registerCommand/ctx.setActiveTools）。");
-  console.log("循环、Agent、会话树零改动。官方 No 清单的每一项都能在 Harness 停止之后构建出来。");
+  console.log("\n=== Extension composition done: the core loop stays unchanged ===");
+  console.log("All three workflows are provided by the Chapter 10 Extension Runtime (on/registerTool/registerCommand/ctx.setActiveTools).");
+  console.log("Zero changes to the loop, the Agent, or the session tree. Every item on the official No list can be built on top of where the Harness stops.");
 }
 
 main().catch((error: unknown) => {
-  console.error("\n演示失败:", error instanceof Error ? error.message : String(error));
+  console.error("\nDemo failed:", error instanceof Error ? error.message : String(error));
   process.exit(1);
 });

@@ -32,14 +32,14 @@ export interface SubagentConfig {
 export default function (pi: ExtensionAPI): void {
   pi.registerTool({
     name: "subagent",
-    description: "把任务委托给子 agent 独立执行（独立上下文窗口），返回其最终回复",
+    description: "Delegate a task to a sub-agent that runs independently (separate context window) and return its final reply",
     parameters: {
       type: "object",
-      properties: { task: { type: "string", description: "委托给子 agent 的任务" } },
+      properties: { task: { type: "string", description: "Task to delegate to the sub-agent" } },
       required: ["task"],
     },
     async execute(args, ctx, _onUpdate, signal) {
-      if (signal?.aborted) throw new Error("子 agent 执行被中止");
+      if (signal?.aborted) throw new Error("sub-agent execution aborted");
       const task = String(args.task);
       const config = ctx.config as unknown as SubagentConfig;
       const llm = config.llm ?? new AnthropicLlmAdapter();
@@ -47,7 +47,7 @@ export default function (pi: ExtensionAPI): void {
       // 独立会话树：子 agent 的上下文与主会话完全隔离（Pi：独立 pi 进程）
       const subSession = new TreeSession();
       const subAgent = new Agent({
-        systemPrompt: config.systemPrompt ?? "你是子 agent，专注完成委托任务，回答要简洁。",
+        systemPrompt: config.systemPrompt ?? "You are a sub-agent. Focus on completing the delegated task and answer concisely.",
         tools: config.tools ?? [createCalculatorTool()],
         llm,
         config: { model: ctx.config.model },
@@ -63,14 +63,14 @@ export default function (pi: ExtensionAPI): void {
       // 教学：07 Agent 无公开 abort seam，运行中取消不传播到子 run，
       // 只在进入与完成边界检测 signal.aborted；child 失败经 07 AgentState.errorMessage
       // 检测后 throw，走错误结果路径（00 基座 ToolResult 无 isError 字段，throw 是唯一 isError 通道）。
-      if (signal?.aborted) throw new Error("子 agent 执行被中止");
+      if (signal?.aborted) throw new Error("sub-agent execution aborted");
       const failure = subAgent.state.errorMessage;
       if (failure) {
-        throw new Error(`子 agent 执行失败: ${failure}`);
+        throw new Error(`sub-agent failed: ${failure}`);
       }
-      const reply = subAgent.state.messages.at(-1)?.text ?? "(无回复)";
+      const reply = subAgent.state.messages.at(-1)?.text ?? "(no reply)";
       return {
-        content: `子 agent 回复：${reply}`,
+        content: `Sub-agent reply: ${reply}`,
         details: { task, subMessages: subSession.getEntries().length, subLeaf: subSession.getLeafId() },
       };
     },

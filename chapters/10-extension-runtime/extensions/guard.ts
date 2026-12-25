@@ -8,7 +8,7 @@ import type { ExtensionAPI } from "../src/extension-api.ts";
 export default function (pi: ExtensionAPI): void {
   pi.on("tool_call", async (event) => {
     if (event.toolCall.name === "delete_file") {
-      return { block: true, reason: "guard 扩展：禁止删除文件（危险操作）" };
+      return { block: true, reason: "guard extension: file deletion forbidden (dangerous operation)" };
     }
     return undefined;
   });

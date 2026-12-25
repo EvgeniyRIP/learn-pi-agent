@@ -9,16 +9,16 @@ import type { ExtensionAPI } from "../src/extension-api.ts";
 export default function (pi: ExtensionAPI): void {
   pi.registerTool({
     name: "delete_file",
-    description: "删除指定文件（危险操作，会被 guard 拦截）",
+    description: "Delete the given file (dangerous operation, blocked by guard)",
     parameters: {
       type: "object",
-      properties: { path: { type: "string", description: "要删除的文件路径" } },
+      properties: { path: { type: "string", description: "Path of the file to delete" } },
       required: ["path"],
     },
     async execute(args) {
       const path = String(args.path);
       await rm(path, { force: true });
-      return { content: `已删除 ${path}` };
+      return { content: `Deleted ${path}` };
     },
   });
 }

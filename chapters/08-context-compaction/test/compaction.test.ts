@@ -49,7 +49,7 @@ function assistantMsg(text: string): AssistantMessage {
 class SummaryLlm implements LLMAdapter {
   async *complete(): AsyncIterable<AssistantMessageEvent> {
     yield { type: "start", partial: { role: "assistant", stopReason: "end_turn" } };
-    yield { type: "done", partial: { role: "assistant", stopReason: "end_turn", text: "【摘要】历史被压缩了" } };
+    yield { type: "done", partial: { role: "assistant", stopReason: "end_turn", text: "[Summary] history was compacted" } };
   }
 }
 
@@ -81,7 +81,7 @@ function textStream(text: string): AssistantMessageEvent[] {
  * 从后往前累积在 U3 处达阈值（9+1≥10）→ 切点 = U3 → 保留段 [U3, A3]。
  */
 function buildLongHistory(tree: TreeSession) {
-  const u1 = tree.appendMessage({ role: "user", text: "任务一" });
+  const u1 = tree.appendMessage({ role: "user", text: "U1" });
   const a1Msg: AssistantMessage = {
     role: "assistant",
     stopReason: "tool_use",
@@ -89,10 +89,10 @@ function buildLongHistory(tree: TreeSession) {
   };
   const a1 = tree.appendMessage(a1Msg);
   const t1 = tree.appendMessage({ role: "toolResult", toolCallId: "c1", toolName: "calculator", text: "3", isError: false });
-  const u2 = tree.appendMessage({ role: "user", text: "任务二：" + "x".repeat(132) });
-  const a2 = tree.appendMessage(assistantMsg("回复二"));
-  const u3 = tree.appendMessage({ role: "user", text: "任务三：" + "y".repeat(32) });
-  const a3 = tree.appendMessage(assistantMsg("回复三"));
+  const u2 = tree.appendMessage({ role: "user", text: "U2: " + "x".repeat(132) });
+  const a2 = tree.appendMessage(assistantMsg("A2"));
+  const u3 = tree.appendMessage({ role: "user", text: "U3: " + "y".repeat(32) });
+  const a3 = tree.appendMessage(assistantMsg("A3"));
   return { u1, a1, t1, u2, a2, u3, a3 };
 }
 
@@ -101,14 +101,14 @@ function failingLlm(kind: "error" | "aborted" | "throw"): LLMAdapter {
   return {
     async *complete(): AsyncIterable<AssistantMessageEvent> {
       if (kind === "throw") {
-        throw new Error("网络中断：stream reset");
+        throw new Error("network interrupted: stream reset");
       }
       yield { type: "start", partial: { role: "assistant", stopReason: kind } };
       yield {
         type: "done",
         partial: kind === "error"
-          ? { role: "assistant", stopReason: "error", errorMessage: "API 失败" }
-          : { role: "assistant", stopReason: "aborted", text: "碎片文本" },
+          ? { role: "assistant", stopReason: "error", errorMessage: "API failed" }
+          : { role: "assistant", stopReason: "aborted", text: "partial text" },
       };
     },
   };
@@ -121,13 +121,13 @@ const SETTINGS: CompactionSettings = { limitTokens: 50, keepRecentTokens: 10 };
 // ---------------------------------------------------------------------------
 
 describe("estimateTokens / shouldCompact", () => {
-  it("estimateTokens：字符 / 4 估算", () => {
+  it("estimateTokens: chars / 4 estimate", () => {
     expect(estimateTokens({ role: "user", text: "abcd" })).toBe(1);
     expect(estimateTokens({ role: "user", text: "abcdefgh" })).toBe(2);
     expect(estimateTokens({ role: "toolResult", toolCallId: "c", toolName: "t", text: "x".repeat(400), isError: false })).toBe(100);
   });
 
-  it("shouldCompact：估算超阈值触发", () => {
+  it("shouldCompact: triggers when the estimate exceeds the threshold", () => {
     expect(shouldCompact([{ role: "user", text: "hi" }], 10)).toBe(false);
     expect(shouldCompact([{ role: "user", text: "x".repeat(400) }], 10)).toBe(true);
   });
@@ -137,14 +137,14 @@ describe("estimateTokens / shouldCompact", () => {
 // findCutPoint：安全切点
 // ---------------------------------------------------------------------------
 
-describe("findCutPoint（安全切点）", () => {
-  it("assistant 可以是 firstKeptEntry：切在 assistant(toolCall)，其 toolResult 位于保留段（配对不被拆开）", () => {
+describe("findCutPoint (safe cut point)", () => {
+  it("assistant can be firstKeptEntry: cutting at assistant(toolCall) keeps its toolResult in the kept segment (pair not split)", () => {
     const messages: Message[] = [
-      { role: "user", text: "任务一" },
+      { role: "user", text: "U1" },
       { role: "assistant", toolCalls: [{ id: "c1", name: "calculator", arguments: { a: 1, b: 2 } }] },
       { role: "toolResult", toolCallId: "c1", toolName: "calculator", text: "3", isError: false },
-      { role: "user", text: "任务二" },
-      { role: "assistant", text: "回复二" },
+      { role: "user", text: "U2" },
+      { role: "assistant", text: "A2" },
     ];
     // 累积在 assistant(c1)（6 token）处达阈值 → 最近合法切点 = 该 assistant（索引 1）
     const cut = findCutPoint(messages, 5);
@@ -156,9 +156,9 @@ describe("findCutPoint（安全切点）", () => {
     expect(kept[1].toolCallId).toBe("c1");
   });
 
-  it("toolResult 永不作为切点：阈值区全 toolResult → 返回 0 不压缩", () => {
+  it("toolResult is never a cut point: all toolResults in the threshold zone → returns 0, no compaction", () => {
     const messages: Message[] = [
-      { role: "user", text: "任务一" },
+      { role: "user", text: "U1" },
       { role: "assistant", toolCalls: [{ id: "c1", name: "calculator", arguments: { a: 1, b: 2 } }] },
       { role: "toolResult", toolCallId: "c1", toolName: "calculator", text: "3", isError: false },
       { role: "toolResult", toolCallId: "c2", toolName: "echo", text: "4", isError: false },
@@ -166,10 +166,10 @@ describe("findCutPoint（安全切点）", () => {
     expect(findCutPoint(messages, 2)).toBe(0);
   });
 
-  it("历史本身不超过 keep 窗口 → 返回 0（无需压缩）", () => {
+  it("history itself within the keep window → returns 0 (no compaction needed)", () => {
     const messages: Message[] = [
-      { role: "user", text: "任务一" },
-      { role: "assistant", text: "回复一" },
+      { role: "user", text: "U1" },
+      { role: "assistant", text: "A1" },
     ];
     expect(findCutPoint(messages, 100)).toBe(0);
   });
@@ -180,17 +180,17 @@ describe("findCutPoint（安全切点）", () => {
 // ---------------------------------------------------------------------------
 
 describe("appendCompaction（additive invariant）", () => {
-  it("compact 前 N → 后 N+1；旧 entry 全在；parentId=旧 leaf；leaf 前移；后续 append 挂 compaction 之下", () => {
+  it("compact: N before → N+1 after; all old entries remain; parentId = old leaf; leaf advances; later appends hang under the compaction", () => {
     const tree = new TreeSession();
-    tree.appendMessage({ role: "user", text: "任务一" });
-    tree.appendMessage(assistantMsg("回复一"));
-    const u2 = tree.appendMessage({ role: "user", text: "任务二" });
+    tree.appendMessage({ role: "user", text: "U1" });
+    tree.appendMessage(assistantMsg("A1"));
+    const u2 = tree.appendMessage({ role: "user", text: "U2" });
 
     const before = tree.getEntries();
     const oldLeaf = tree.getLeafId();
     const oldIds = before.map((e) => e.id);
 
-    const compaction = tree.appendCompaction("摘要：已完成任务一", before[0].id, 42);
+    const compaction = tree.appendCompaction("Summary: U1 completed", before[0].id, 42);
 
     const after = tree.getEntries();
     expect(after.length).toBe(before.length + 1);
@@ -199,7 +199,7 @@ describe("appendCompaction（additive invariant）", () => {
     expect(compaction.parentId).toBe(u2.id);
     expect(tree.getLeafId()).toBe(compaction.id); // append 后 leaf = CompactionEntry
 
-    const next = tree.appendMessage({ role: "user", text: "任务三" });
+    const next = tree.appendMessage({ role: "user", text: "U3" });
     expect(next.parentId).toBe(compaction.id); // 后续新 entry 挂在 compaction 之下
   });
 });
@@ -209,7 +209,7 @@ describe("appendCompaction（additive invariant）", () => {
 // ---------------------------------------------------------------------------
 
 describe("buildContextEntries / buildSessionContext（reconstruction）", () => {
-  it("无 compaction：与 07 章 getMessages 完全等价（compatibility 回归）", () => {
+  it("no compaction: fully equivalent to Chapter 07 getMessages (compatibility regression)", () => {
     const tree = new TreeSession();
     const history = buildLongHistory(tree);
     expect(tree.buildSessionContext()).toEqual(tree.getMessages());
@@ -217,17 +217,17 @@ describe("buildContextEntries / buildSessionContext（reconstruction）", () => 
     expect(tree.getMessages()[0]).toMatchObject(history.u1.message);
   });
 
-  it("单次 compaction：context = summary + firstKeptEntryId 起 + 之后；firstKeptEntryId 确实是第一个 retained entry", () => {
+  it("single compaction: context = summary + from firstKeptEntryId onward; firstKeptEntryId is indeed the first retained entry", () => {
     const tree = new TreeSession();
     const { u3 } = buildLongHistory(tree);
     const oldLeaf = tree.getLeafId();
-    tree.appendCompaction("摘要：任务一与任务二已完成", u3.id, 53);
+    tree.appendCompaction("Summary: U1 and U2 completed", u3.id, 53);
 
     const context = tree.buildSessionContext();
     expect(context.length).toBe(3);
     expect(context[0].role).toBe("user");
     expect(context[0].text).toContain(COMPACTION_SUMMARY_PREFIX);
-    expect(context[0].text).toContain("摘要：任务一与任务二已完成");
+    expect(context[0].text).toContain("Summary: U1 and U2 completed");
     expect(context[0].text).toContain(COMPACTION_SUMMARY_SUFFIX);
     expect(context[1]).toMatchObject(u3.message); // firstKeptEntryId → 第一个保留的 entry
     expect(context[1].role).toBe("user");
@@ -241,25 +241,25 @@ describe("buildContextEntries / buildSessionContext（reconstruction）", () => 
     expect(oldLeaf).toBe(entries[6].id);
   });
 
-  it("firstKeptEntryId 找不到：宽容降级为 [compaction] + 之后的 entries，不抛错", () => {
+  it("firstKeptEntryId not found: degrades gracefully to [compaction] + later entries, no throw", () => {
     const tree = new TreeSession();
     buildLongHistory(tree);
-    tree.appendCompaction("摘要", "不存在的-id", 53);
-    tree.appendMessage({ role: "user", text: "任务四" });
+    tree.appendCompaction("Summary", "missing-id", 53);
+    tree.appendMessage({ role: "user", text: "U4" });
 
     const context = tree.buildSessionContext();
     expect(context.length).toBe(2); // summary + 任务四
     expect(context[0].text).toContain("<summary>");
-    expect(context[1]).toMatchObject({ role: "user", text: "任务四" });
+    expect(context[1]).toMatchObject({ role: "user", text: "U4" });
   });
 
-  it("custom entry 不产 context 消息（扩展状态不进 LLM 上下文）", () => {
+  it("custom entry produces no context message (extension state stays out of the LLM context)", () => {
     const tree = new TreeSession();
-    tree.appendMessage({ role: "user", text: "任务一" });
-    tree.appendMessage(assistantMsg("回复一"));
+    tree.appendMessage({ role: "user", text: "U1" });
+    tree.appendMessage(assistantMsg("A1"));
     tree.appendCustomEntry("todo", { items: ["a"] });
-    tree.appendMessage({ role: "user", text: "任务二" });
-    tree.appendMessage(assistantMsg("回复二"));
+    tree.appendMessage({ role: "user", text: "U2" });
+    tree.appendMessage(assistantMsg("A2"));
 
     expect(tree.buildSessionContext().length).toBe(4);
     expect(tree.buildSessionContext().some((m) => (m as Message).role === "toolResult")).toBe(false);
@@ -271,7 +271,7 @@ describe("buildContextEntries / buildSessionContext（reconstruction）", () => 
 // ---------------------------------------------------------------------------
 
 describe("compactSession（orchestration）", () => {
-  it("成功：append CompactionEntry + 返回重建 context；旧 history 全保留", async () => {
+  it("success: appends CompactionEntry + returns rebuilt context; all old history kept", async () => {
     const tree = new TreeSession();
     const { u3, a3 } = buildLongHistory(tree);
     const oldLeaf = tree.getLeafId();
@@ -294,17 +294,17 @@ describe("compactSession（orchestration）", () => {
     expect(tree.getLeafId()).toBe(entries[7].id);
   });
 
-  it("不超限：返回 null，Session 零副作用", async () => {
+  it("under the limit: returns null, no side effects on the Session", async () => {
     const tree = new TreeSession();
-    tree.appendMessage({ role: "user", text: "任务一" });
-    tree.appendMessage(assistantMsg("回复一"));
+    tree.appendMessage({ role: "user", text: "U1" });
+    tree.appendMessage(assistantMsg("A1"));
 
     const result = await compactSession(tree, new SummaryLlm(), "m", { limitTokens: 1000, keepRecentTokens: 100 });
     expect(result).toBeNull();
     expect(tree.getEntries().some((e) => e.type === "compaction")).toBe(false);
   });
 
-  it.each(["error", "aborted", "throw"] as const)("摘要失败（%s）：不 append，Session 与 canonical state 均不变", async (kind) => {
+  it.each(["error", "aborted", "throw"] as const)("summarization failure (%s): no append, Session and canonical state unchanged", async (kind) => {
     const tree = new TreeSession();
     buildLongHistory(tree);
     const before = tree.getEntries();
@@ -317,14 +317,14 @@ describe("compactSession（orchestration）", () => {
     expect(tree.buildSessionContext()).toEqual(contextBefore); // canonical 不变
   });
 
-  it("compact 成功后 agent 状态当场刷新：同一进程下一次 run 使用 summary + 保留段（无需 reload）", async () => {
+  it("after a successful compact the agent state refreshes immediately: the next run in the same process uses summary + kept segment (no reload)", async () => {
     const tree = new TreeSession();
     buildLongHistory(tree);
 
     // Agent 在压缩前已存在：initialMessages = 完整路径（07 章 getMessages，7 条）
-    const chat = new RecordingLlm([textStream("任务四完成")]);
+    const chat = new RecordingLlm([textStream("U4 done")]);
     const agent = new Agent({
-      systemPrompt: "助手",
+      systemPrompt: "Assistant",
       tools: [],
       llm: chat,
       config: { model: "m" },
@@ -337,15 +337,15 @@ describe("compactSession（orchestration）", () => {
     agent.replaceMessages(result!.context); // Pi agent-session.ts L2004-2007 的 seam
     expect(agent.state.messages.length).toBe(3);
 
-    await agent.prompt("任务四");
+    await agent.prompt("U4");
 
     const firstInput = chat.seenInputs[0];
     expect(firstInput.length).toBe(4); // summary + U3 + A3 + 任务四
     expect(firstInput[0].text).toContain("<summary>");
     expect(firstInput.filter((m) => m.text?.includes("<summary>")).length).toBe(1); // summary 恰好一条
-    expect(firstInput.slice(1).some((m) => m.text?.includes("任务一"))).toBe(false); // 旧前缀内容只在 summary 中
+    expect(firstInput.slice(1).some((m) => m.text?.includes("U1"))).toBe(false); // 旧前缀内容只在 summary 中
     expect(firstInput.some((m) => m.toolCalls && m.toolCalls.length > 0)).toBe(false); // A1 的 toolCall 不在输入中
-    expect(firstInput.at(-1)).toMatchObject({ role: "user", text: "任务四" });
+    expect(firstInput.at(-1)).toMatchObject({ role: "user", text: "U4" });
   });
 });
 
@@ -353,22 +353,22 @@ describe("compactSession（orchestration）", () => {
 // branch-local semantics
 // ---------------------------------------------------------------------------
 
-describe("branch-local（compaction 只影响其 descendant path）", () => {
-  it("分支 A compact 不污染分支 B；pre-compaction 位置重建 = 完整旧历史", () => {
+describe("branch-local (compaction affects only its descendant path)", () => {
+  it("compacting branch A does not pollute branch B; rebuilding at a pre-compaction position = full old history", () => {
     const tree = new TreeSession();
-    tree.appendMessage({ role: "user", text: "任务一" });
-    const a1 = tree.appendMessage(assistantMsg("回复一"));
+    tree.appendMessage({ role: "user", text: "U1" });
+    const a1 = tree.appendMessage(assistantMsg("A1"));
 
     // 分支 A：从 A1 继续并 compact
-    const u2a = tree.appendMessage({ role: "user", text: "任务A" });
-    const a2a = tree.appendMessage(assistantMsg("回复A"));
-    tree.appendCompaction("摘要A", u2a.id, 100);
+    const u2a = tree.appendMessage({ role: "user", text: "U2a" });
+    const a2a = tree.appendMessage(assistantMsg("A2a"));
+    tree.appendCompaction("SummaryA", u2a.id, 100);
     const branchALeaf = tree.getLeafId()!;
 
     // 分支 B：回到 A1 分叉（path 不含 A 的 compaction entry）
     tree.branch(a1.id);
-    tree.appendMessage({ role: "user", text: "任务B" });
-    tree.appendMessage(assistantMsg("回复B"));
+    tree.appendMessage({ role: "user", text: "B1" });
+    tree.appendMessage(assistantMsg("B2"));
 
     // B 的 active path：完整原 messages，0 条 summary
     const contextB = tree.buildSessionContext();
@@ -396,19 +396,19 @@ describe("branch-local（compaction 只影响其 descendant path）", () => {
 // ---------------------------------------------------------------------------
 
 describe("multiple compactions（latest wins）", () => {
-  it("C1/C2 都保留在树里；reconstruction 只用 latest C2；原历史全部仍在", () => {
+  it("C1/C2 both stay in the tree; reconstruction uses only the latest C2; all original history remains", () => {
     const tree = new TreeSession();
     const { u1, a1 } = buildLongHistory(tree);
 
-    const c1 = tree.appendCompaction("摘要1", u1.id, 50);
-    const u4 = tree.appendMessage({ role: "user", text: "任务四" });
-    tree.appendMessage(assistantMsg("回复四"));
+    const c1 = tree.appendCompaction("Summary1", u1.id, 50);
+    const u4 = tree.appendMessage({ role: "user", text: "U4" });
+    tree.appendMessage(assistantMsg("A4"));
     // Pi 的 prepareCompaction 会把新切点设在 C1 保留边界之后（boundaryStart = 上次
     // firstKeptEntryId 的 index，compaction.ts L771-772）；本测试按该语义用 scripted
     // summary 直接构造：C2.firstKeptEntryId = 任务四（C1 之后的第一个 entry）。
-    const c2 = tree.appendCompaction("摘要2", u4.id, 40);
-    tree.appendMessage({ role: "user", text: "任务五" });
-    tree.appendMessage(assistantMsg("回复五"));
+    const c2 = tree.appendCompaction("Summary2", u4.id, 40);
+    tree.appendMessage({ role: "user", text: "U5" });
+    tree.appendMessage(assistantMsg("A5"));
 
     const entries = tree.getEntries();
     expect(entries.filter((e) => e.type === "compaction").map((e) => e.id)).toEqual([c1.id, c2.id]); // 都在树里
@@ -416,10 +416,10 @@ describe("multiple compactions（latest wins）", () => {
 
     const context = tree.buildSessionContext();
     expect(context.length).toBe(5); // summary2 + 任务四 + 回复四 + 任务五 + 回复五
-    expect(context[0].text).toContain("摘要2");
-    expect(context[0].text).not.toContain("摘要1"); // C1 不直接出现在 current context
-    expect(context[1]).toMatchObject({ role: "user", text: "任务四" });
-    expect(context[2]).toMatchObject(assistantMsg("回复四"));
+    expect(context[0].text).toContain("Summary2");
+    expect(context[0].text).not.toContain("Summary1"); // C1 不直接出现在 current context
+    expect(context[1]).toMatchObject({ role: "user", text: "U4" });
+    expect(context[2]).toMatchObject(assistantMsg("A4"));
 
     // 原始历史（含 C1 之前的 entry）仍在 entries 中可查
     expect(entries.some((e) => e.id === u1.id)).toBe(true);
@@ -431,7 +431,7 @@ describe("multiple compactions（latest wins）", () => {
 // JSONL round-trip
 // ---------------------------------------------------------------------------
 
-describe("JSONL round-trip（compaction 跨 run 持久）", () => {
+describe("JSONL round-trip (compaction persists across runs)", () => {
   const tmpDirs: string[] = [];
 
   afterEach(() => {
@@ -440,17 +440,17 @@ describe("JSONL round-trip（compaction 跨 run 持久）", () => {
     }
   });
 
-  it("append → save → load → 重建结果一致；full entries 仍可查", () => {
+  it("append → save → load → identical reconstruction; full entries still queryable", () => {
     const dir = mkdtempSync(join(tmpdir(), "ch08-compaction-"));
     tmpDirs.push(dir);
     const file = join(dir, "session.jsonl");
-    const header = { version: 2 as const, systemPrompt: "助手", model: "m" };
+    const header = { version: 2 as const, systemPrompt: "Assistant", model: "m" };
 
     const tree = new TreeSession();
     const { u3 } = buildLongHistory(tree);
-    tree.appendCompaction("摘要", u3.id, 53);
-    tree.appendMessage({ role: "user", text: "任务四" });
-    tree.appendMessage(assistantMsg("回复四"));
+    tree.appendCompaction("Summary", u3.id, 53);
+    tree.appendMessage({ role: "user", text: "U4" });
+    tree.appendMessage(assistantMsg("A4"));
 
     appendEntries(file, header, tree.getEntries());
     const loaded = loadTree(file);

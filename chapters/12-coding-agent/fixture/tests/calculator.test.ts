@@ -14,9 +14,9 @@ const cases: Array<[number, number, number]> = [
 
 for (const [a, b, expected] of cases) {
   const actual = add(a, b);
-  console.log(`add(${a}, ${b}) = ${actual}${actual === expected ? "" : `，期望 ${expected}`}`);
-  assert.equal(actual, expected, `add(${a}, ${b}) 应该等于 ${expected}`);
+  console.log(`add(${a}, ${b}) = ${actual}${actual === expected ? "" : `, expected ${expected}`}`);
+  assert.equal(actual, expected, `add(${a}, ${b}) should equal ${expected}`);
 }
 
-assert.equal(multiply(3, 4), 12, "multiply(3, 4) 应该等于 12");
-console.log("全部测试通过");
+assert.equal(multiply(3, 4), 12, "multiply(3, 4) should equal 12");
+console.log("All tests passed");

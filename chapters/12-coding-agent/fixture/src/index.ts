@@ -8,7 +8,7 @@ const [aRaw, bRaw] = process.argv.slice(2);
 const a = Number(aRaw);
 const b = Number(bRaw);
 if (Number.isNaN(a) || Number.isNaN(b)) {
-  console.error("用法: tsx src/index.ts <a> <b>");
+  console.error("Usage: tsx src/index.ts <a> <b>");
   process.exit(1);
 }
 console.log(`${a} + ${b} = ${add(a, b)}`);

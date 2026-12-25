@@ -40,7 +40,7 @@ export function agentLoop(
       stream.end(messages);
     })
     .catch((error: unknown) => {
-      console.error("agent 运行失败:", error instanceof Error ? error.message : String(error));
+      console.error("agent run failed:", error instanceof Error ? error.message : String(error));
       stream.end([]);
     });
 
@@ -58,7 +58,7 @@ export async function runAgentLoop(
 ): Promise<Message[]> {
   // 空 prompts 守卫——继续请用 runAgentLoopContinue（Pi L120-143），空数组会让 LLM 无提示续写或 400
   if (prompts.length === 0) {
-    throw new Error("prompts 不能为空：继续已有会话请用 continue 语义（07 章 runAgentLoopContinue）");
+    throw new Error("prompts must not be empty: to continue an existing session use continue semantics (Chapter 07 runAgentLoopContinue)");
   }
   const newMessages: Message[] = [...prompts];
   const currentContext: AgentContext = {
@@ -321,7 +321,7 @@ async function streamAssistantResponse(
     }
   }
 
-  throw new Error("LLM 流未以 done 事件结束");
+  throw new Error("LLM stream did not end with a done event");
 }
 
 /** 截断保护的错误结果（同前章）。 */

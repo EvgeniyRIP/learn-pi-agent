@@ -28,10 +28,10 @@ export async function loadExtensionsFromDir(dir: string): Promise<ExtensionFacto
         factories.push(factory as ExtensionFactory);
       } else {
         // Pi 对非函数 default export 报 loader error（loader.ts L578-580）；教学 skip + warn
-        console.warn(`扩展文件 ${name} 的 default export 不是函数，跳过`);
+        console.warn(`extension file ${name}: default export is not a function, skipped`);
       }
     } catch (error) {
-      console.warn(`扩展文件 ${name} 加载失败，跳过:`, error instanceof Error ? error.message : String(error));
+      console.warn(`extension file ${name} failed to load, skipped:`, error instanceof Error ? error.message : String(error));
     }
   }
   return factories;

@@ -46,7 +46,7 @@ export function agentLoop(
     })
     .catch((error: unknown) => {
       // 循环内钩子/流异常不应让消费者永久挂起：结束流并留痕（错误编码进流的契约不覆盖钩子）
-      console.error("agent 运行失败:", error instanceof Error ? error.message : String(error));
+      console.error("agent run failed:", error instanceof Error ? error.message : String(error));
       stream.end([]);
     });
 
@@ -64,7 +64,7 @@ export async function runAgentLoop(
 ): Promise<Message[]> {
   // 空 prompts 守卫——继续请用 runAgentLoopContinue（Pi L120-143），空数组会让 LLM 无提示续写或 400
   if (prompts.length === 0) {
-    throw new Error("prompts 不能为空：继续已有会话请用 continue 语义（07 章 runAgentLoopContinue）");
+    throw new Error("prompts must not be empty: to continue an existing session use continue semantics (Chapter 07 runAgentLoopContinue)");
   }
   const newMessages: Message[] = [...prompts];
   const currentContext: AgentContext = {
@@ -212,7 +212,7 @@ async function streamAssistantResponse(
     }
   }
 
-  throw new Error("LLM 流未以 done 事件结束");
+  throw new Error("LLM stream did not end with a done event");
 }
 
 /** 执行单个工具调用并构造 toolResult 消息（Pi L600-668/L670-711/L777-791；消息事件对应 emitToolResultMessage L793-796）。 */

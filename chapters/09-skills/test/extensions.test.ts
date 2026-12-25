@@ -62,10 +62,10 @@ function toolStream(calls: { id: string; name: string; args: Record<string, unkn
 function dynamicTool(): Tool {
   return {
     name: "unlock",
-    description: "解锁 echo 工具",
+    description: "Unlock the echo tool",
     parameters: { type: "object", properties: {} },
     async execute() {
-      return { content: "echo 已解锁", addedToolNames: ["echo"] };
+      return { content: "echo unlocked", addedToolNames: ["echo"] };
     },
   };
 }
@@ -74,7 +74,7 @@ function dynamicTool(): Tool {
 function readSkillTool(filePath: string): Tool {
   return {
     name: "read_skill",
-    description: "读取技能文件",
+    description: "Read a skill file",
     parameters: { type: "object", properties: { path: { type: "string" } }, required: ["path"] },
     async execute(args: { path: string }) {
       return { content: readSkillContent(args.path) };
@@ -92,54 +92,54 @@ function tempSkillFile(content: string): string {
   return file;
 }
 
-describe("extensions（09 章）", () => {
-  it("formatSkillsForSystemPrompt：目录块只含 name/description/location，content 不在其中（Pi system-prompt.ts L3-25）", () => {
-    const file = tempSkillFile("用 calculator 工具计算");
+describe("extensions (Chapter 09)", () => {
+  it("formatSkillsForSystemPrompt: catalog block contains only name/description/location, not content (Pi system-prompt.ts L3-25)", () => {
+    const file = tempSkillFile("Calculate with the calculator tool");
     const block = formatSkillsForSystemPrompt([
-      { name: "calc", description: "处理计算任务", content: "用 calculator 工具计算", filePath: file },
+      { name: "calc", description: "Handle calculation tasks", content: "Calculate with the calculator tool", filePath: file },
     ]);
     expect(block).toContain("<available_skills>");
     expect(block).toContain(`<skill name="calc" location="${file}">`);
-    expect(block).toContain("处理计算任务");
+    expect(block).toContain("Handle calculation tasks");
     // content 不注入系统提示词：模型凭 location 按需读取
-    expect(block).not.toContain("用 calculator 工具计算");
+    expect(block).not.toContain("Calculate with the calculator tool");
     expect(formatSkillsForSystemPrompt([])).toBe("");
   });
 
-  it("readSkillContent / loadSkillFromFile：按需读取技能文件（Pi skills.ts L50-76 最小版）", () => {
-    const file = tempSkillFile("使用 calculator 工具计算结果。");
-    const skill = loadSkillFromFile(file, "calc", "处理算术计算");
-    expect(skill).toMatchObject({ name: "calc", description: "处理算术计算", filePath: file });
-    expect(skill.content).toBe("使用 calculator 工具计算结果。");
-    expect(readSkillContent(file)).toBe("使用 calculator 工具计算结果。");
+  it("readSkillContent / loadSkillFromFile: read the skill file on demand (minimal Pi skills.ts L50-76)", () => {
+    const file = tempSkillFile("Use the calculator tool to compute the result.");
+    const skill = loadSkillFromFile(file, "calc", "Handle arithmetic calculations");
+    expect(skill).toMatchObject({ name: "calc", description: "Handle arithmetic calculations", filePath: file });
+    expect(skill.content).toBe("Use the calculator tool to compute the result.");
+    expect(readSkillContent(file)).toBe("Use the calculator tool to compute the result.");
   });
 
-  it("formatSkillInvocation：完整技能块（Pi skills.ts L38-41），可追加附加指令", () => {
-    const skill: Skill = { name: "calc", description: "计算", content: "用 calculator 计算", filePath: "/tmp/calc.md" };
+  it("formatSkillInvocation: full skill block (Pi skills.ts L38-41), extra instructions can be appended", () => {
+    const skill: Skill = { name: "calc", description: "Calculate", content: "Calculate with calculator", filePath: "/tmp/calc.md" };
     const block = formatSkillInvocation(skill);
     expect(block).toContain('<skill name="calc" location="/tmp/calc.md">');
-    expect(block).toContain("用 calculator 计算");
-    expect(formatSkillInvocation(skill, "回答要简洁")).toContain("回答要简洁");
+    expect(block).toContain("Calculate with calculator");
+    expect(formatSkillInvocation(skill, "Keep the answer concise")).toContain("Keep the answer concise");
   });
 
-  it("uiOnly 消息被 convertToLlm 过滤（Pi 注释示例：Filter out UI-only messages）", () => {
+  it("uiOnly messages are filtered by convertToLlm (Pi comment example: Filter out UI-only messages)", () => {
     const messages: Message[] = [
-      { role: "user", text: "任务" },
-      { role: "user", text: "UI 通知：正在连接", uiOnly: true },
-      { role: "assistant", text: "回复" },
+      { role: "user", text: "Task" },
+      { role: "user", text: "UI notice: connecting", uiOnly: true },
+      { role: "assistant", text: "Reply" },
     ];
     const llm = convertToLlm(messages);
     expect(llm).toHaveLength(2);
-    expect(llm.some((m) => m.role === "user" && (m as { content?: unknown }).content === "UI 通知：正在连接")).toBe(false);
+    expect(llm.some((m) => m.role === "user" && (m as { content?: unknown }).content === "UI notice: connecting")).toBe(false);
   });
 
-  it("addedToolNames 动态工具：结果引入新工具，后续轮次模型可见（Pi types.ts L368-369）", async () => {
+  it("addedToolNames dynamic tools: the result introduces a new tool, visible to the model in later turns (Pi types.ts L368-369)", async () => {
     const registry = createToolRegistry([createCalculatorTool(), createEchoTool()]);
-    const chat = new ChatLlm([toolStream([{ id: "c1", name: "unlock", args: {} }]), textStream("解锁后完成")]);
+    const chat = new ChatLlm([toolStream([{ id: "c1", name: "unlock", args: {} }]), textStream("Done after unlocking")]);
 
     await runAgentLoop(
-      [{ role: "user", text: "解锁" }],
-      { systemPrompt: "助手", messages: [], tools: [createCalculatorTool(), dynamicTool()] },
+      [{ role: "user", text: "Unlock" }],
+      { systemPrompt: "Assistant", messages: [], tools: [createCalculatorTool(), dynamicTool()] },
       {
         model: "m",
         loadTools: (names) => registry.load(names),
@@ -154,17 +154,17 @@ describe("extensions（09 章）", () => {
     expect(secondTools).toContain("echo");
   });
 
-  it("跨 run：动态加载的工具回写调用方 context（Pi transcript point onward 语义）", async () => {
+  it("across runs: dynamically loaded tools are written back to the caller context (Pi transcript point onward semantics)", async () => {
     const registry = createToolRegistry([createCalculatorTool(), createEchoTool()]);
     const context: Parameters<typeof runAgentLoop>[1] = {
-      systemPrompt: "助手",
+      systemPrompt: "Assistant",
       messages: [],
       tools: [createCalculatorTool(), dynamicTool()],
     };
     // run 1：解锁 echo
-    const chat1 = new ChatLlm([toolStream([{ id: "c1", name: "unlock", args: {} }]), textStream("解锁后完成")]);
+    const chat1 = new ChatLlm([toolStream([{ id: "c1", name: "unlock", args: {} }]), textStream("Done after unlocking")]);
     await runAgentLoop(
-      [{ role: "user", text: "解锁" }],
+      [{ role: "user", text: "Unlock" }],
       context,
       { model: "m", loadTools: (names) => registry.load(names) },
       chat1,
@@ -173,29 +173,29 @@ describe("extensions（09 章）", () => {
     // 调用方持有的 context.tools 已回写：echo 在 run 2 可用
     expect(context.tools?.map((t) => (t as { name: string }).name)).toContain("echo");
     // run 2：模型直接请求 echo
-    const chat2 = new ChatLlm([toolStream([{ id: "c2", name: "echo", args: { text: "你好" } }]), textStream("完成")]);
+    const chat2 = new ChatLlm([toolStream([{ id: "c2", name: "echo", args: { text: "Hello" } }]), textStream("Done")]);
     const run2 = await runAgentLoop(
-      [{ role: "user", text: "回显" }],
+      [{ role: "user", text: "Echo" }],
       context,
       { model: "m", loadTools: (names) => registry.load(names) },
       chat2,
       () => {},
     );
     const echoResult = run2.find((m) => m.role === "toolResult" && m.toolName === "echo");
-    expect(echoResult).toMatchObject({ isError: false, text: "你好" });
+    expect(echoResult).toMatchObject({ isError: false, text: "Hello" });
   });
 
-  it("组合：技能目录 + uiOnly 过滤 + 动态工具全链路", async () => {
-    const skillFile = tempSkillFile("用 calculator 工具计算");
+  it("combined: skill catalog + uiOnly filtering + dynamic tools end to end", async () => {
+    const skillFile = tempSkillFile("Calculate with the calculator tool");
     const skillsBlock = formatSkillsForSystemPrompt([
-      { name: "calc", description: "计算任务", content: "用 calculator 工具计算", filePath: skillFile },
+      { name: "calc", description: "Calculation tasks", content: "Calculate with the calculator tool", filePath: skillFile },
     ]);
-    const systemPrompt = `你是一个助手。\n${skillsBlock}`;
+    const systemPrompt = `You are an assistant.\n${skillsBlock}`;
     const registry = createToolRegistry([createEchoTool()]);
-    const chat = new ChatLlm([toolStream([{ id: "c1", name: "unlock", args: {} }]), textStream("完成")]);
+    const chat = new ChatLlm([toolStream([{ id: "c1", name: "unlock", args: {} }]), textStream("Done")]);
 
     await runAgentLoop(
-      [{ role: "user", text: "解锁并计算" }, { role: "user", text: "（连接状态）", uiOnly: true }],
+      [{ role: "user", text: "Unlock and calculate" }, { role: "user", text: "(connection status)", uiOnly: true }],
       { systemPrompt, messages: [], tools: [createCalculatorTool(), dynamicTool()] },
       {
         model: "m",
@@ -207,21 +207,21 @@ describe("extensions（09 章）", () => {
 
     // 第 1 轮输入：内部历史含 uiOnly 消息（过滤发生在 convertToLlm，adapter 内部；独立用例验证）
     expect(chat.seenInputs[0].messages).toHaveLength(2);
-    expect(chat.seenInputs[0].messages[0]).toMatchObject({ role: "user", text: "解锁并计算" });
+    expect(chat.seenInputs[0].messages[0]).toMatchObject({ role: "user", text: "Unlock and calculate" });
   });
 
-  it("on-demand 链路：模型按需读取技能文件后按指令执行（Pi 目录 + 按需读取机制）", async () => {
-    const skillFile = tempSkillFile("使用 calculator 工具计算结果，回答要简洁。");
-    const skill: Skill = { name: "calc", description: "计算任务", content: readSkillContent(skillFile), filePath: skillFile };
-    const systemPrompt = "你是一个计算助手。\n" + formatSkillsForSystemPrompt([skill]);
+  it("on-demand chain: the model reads the skill file on demand and follows its instructions (Pi catalog + on-demand read mechanism)", async () => {
+    const skillFile = tempSkillFile("Use the calculator tool to compute the result and keep the answer concise.");
+    const skill: Skill = { name: "calc", description: "Calculation tasks", content: readSkillContent(skillFile), filePath: skillFile };
+    const systemPrompt = "You are a calculation assistant.\n" + formatSkillsForSystemPrompt([skill]);
     const chat = new ChatLlm([
       toolStream([{ id: "c1", name: "read_skill", args: { path: skillFile } }]),
       toolStream([{ id: "c2", name: "calculator", args: { a: 1, b: 2 } }]),
-      textStream("结果 3"),
+      textStream("Result 3"),
     ]);
 
     const results = await runAgentLoop(
-      [{ role: "user", text: "计算 1+2" }],
+      [{ role: "user", text: "Calculate 1+2" }],
       { systemPrompt, messages: [], tools: [createCalculatorTool(), readSkillTool(skillFile)] },
       { model: "m" },
       chat,
@@ -231,16 +231,16 @@ describe("extensions（09 章）", () => {
     // read_skill 的结果把技能内容带回历史（模型可见）
     const readResult = results.find((m) => m.role === "toolResult" && m.toolName === "read_skill");
     expect(readResult).toMatchObject({ isError: false });
-    expect(readResult?.text).toContain("使用 calculator 工具计算结果");
+    expect(readResult?.text).toContain("Use the calculator tool to compute the result");
     // 随后模型按技能指令调用 calculator
     expect(results.some((m) => m.role === "toolResult" && m.toolName === "calculator")).toBe(true);
   });
 
-  it("回归：无扩展时行为不变（uiOnly 不存在、无动态工具）", async () => {
-    const chat = new ChatLlm([textStream("完成")]);
+  it("regression: behavior unchanged without extensions (no uiOnly, no dynamic tools)", async () => {
+    const chat = new ChatLlm([textStream("Done")]);
     await runAgentLoop(
       [{ role: "user", text: "hi" }],
-      { systemPrompt: "助手", messages: [], tools: [createCalculatorTool()] },
+      { systemPrompt: "Assistant", messages: [], tools: [createCalculatorTool()] },
       { model: "m" },
       chat,
       () => {},

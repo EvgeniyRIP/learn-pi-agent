@@ -19,7 +19,7 @@ const EXTENSIONS_DIR = fileURLToPath(new URL("../extensions", import.meta.url));
 async function main(): Promise<void> {
   const model = process.env.CLAUDE_MODEL;
   if (!model) {
-    throw new Error("请设置 CLAUDE_MODEL 环境变量指定要使用的模型");
+    throw new Error("Set the CLAUDE_MODEL environment variable to choose a model");
   }
 
   // 1. 加载扩展（loader：目录发现 + default export 工厂）
@@ -35,15 +35,15 @@ async function main(): Promise<void> {
   const ctx = runner.createContext();
   ctx.setActiveTools(runner.getRegisteredTools().map((t) => t.name));
 
-  console.log("=== 扩展加载完成 ===");
-  console.log("· 工具:", runner.getVisibleTools().map((t) => t.name).join(", "));
-  console.log("· 命令:", runner.getCommands().map((c) => `/${c.name}`).join(", "));
-  console.log(`· tool_call 拦截已注册: ${runner.hasHandlers("tool_call")}`);
+  console.log("=== Extensions loaded ===");
+  console.log("· Tools:", runner.getVisibleTools().map((t) => t.name).join(", "));
+  console.log("· Commands:", runner.getCommands().map((c) => `/${c.name}`).join(", "));
+  console.log(`· tool_call interceptor registered: ${runner.hasHandlers("tool_call")}`);
 
   // 3. 组装：07 Agent + 扩展钩子（beforeToolCall → Intercept、transformContext → Inject、loadTools 联动）
   //    + 事件转发（Observe）+ 消息写会话树（Persist 的落点）
   const agent = new Agent({
-    systemPrompt: "你是一个助手。可用工具：calculator（计算）、hello（问候）、todo（待办）、delete_file（删除文件）。",
+    systemPrompt: "You are an assistant. Available tools: calculator (calculate), hello (greet), todo (todos), delete_file (delete a file).",
     tools: [createCalculatorTool(), ...runner.getVisibleTools()],
     llm: new AnthropicLlmAdapter(),
     config: { model, ...createExtensionAwareConfig(runner) },
@@ -56,26 +56,26 @@ async function main(): Promise<void> {
   });
   agent.subscribe((event) => {
     if (event.type === "tool_execution_end") {
-      const tag = event.isError ? "（被拦截）" : "";
-      console.log(`· 工具: ${event.toolName} → ${event.result.content}${tag}`);
+      const tag = event.isError ? " (blocked)" : "";
+      console.log(`· Tool: ${event.toolName} → ${event.result.content}${tag}`);
     }
     if (event.type === "message_end" && event.message.role === "assistant" && event.message.text) {
-      console.log(`· 回复: ${event.message.text}`);
+      console.log(`· Reply: ${event.message.text}`);
     }
   });
 
-  console.log("\n=== 运行（hello + todo + delete_file 被拦）===");
+  console.log("\n=== Run (hello + todo + delete_file blocked) ===");
   await agent.prompt(
-    "先用 hello 工具问候 Alice，然后用 todo 工具添加两条待办：写代码 review、修复 bug，最后尝试用 delete_file 删除 /tmp/learn-pi-agent-demo-remove-me.txt。",
+    "First use the hello tool to greet Alice, then use the todo tool to add two todos: write a code review, fix the bug; finally try to delete /tmp/learn-pi-agent-demo-remove-me.txt with delete_file.",
   );
 
   // 4. 命令演示：/todos 查看当前分支的待办（Persist：状态从会话树推导）
-  console.log("\n=== /todos 命令（状态从会话树分支推导）===");
+  console.log("\n=== /todos command (state derived from the session tree branch) ===");
   await runner.runCommand("todos", ctx);
-  console.log(`会话树 leaf: ${ctx.session.getLeafId()}`);
+  console.log(`Session tree leaf: ${ctx.session.getLeafId()}`);
 }
 
 main().catch((error: unknown) => {
-  console.error("\n演示失败:", error instanceof Error ? error.message : String(error));
+  console.error("\nDemo failed:", error instanceof Error ? error.message : String(error));
   process.exit(1);
 });
