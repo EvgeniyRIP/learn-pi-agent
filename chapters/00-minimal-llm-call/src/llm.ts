@@ -8,6 +8,7 @@
  * 契约（同 Pi StreamFn 注释）：失败不 throw，编码进流——error 时 `done` 事件的
  * partial 带 `stopReason: "error"` 与 `errorMessage` 文本（pi-ai L439）。
  */
+import "./env.ts"; // 先加载 .env 与默认模型，再读取 CLAUDE_MODEL
 import Anthropic from "@anthropic-ai/sdk";
 import type { AssistantMessage, AssistantMessageEvent, Message, StopReason, Tool } from "./types.ts";
 

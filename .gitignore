@@ -12,3 +12,6 @@ dist/
 
 # VitePress 构建缓存
 website/.vitepress/cache/
+
+# 本地密钥（ANTHROPIC_API_KEY 等）
+.env
