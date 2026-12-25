@@ -1,7 +1,7 @@
 /**
- * 05 章测试：Steering & Follow-up——双层循环、两种生命周期的注入时机、
- * steering 三取点、follow-up 单取点、组合流程与回归。
- * 流式 mock LLM 驱动（离线）。
+ * Chapter 05 tests: Steering & Follow-up - the two-level loop, injection timing for the two lifecycles,
+ * the three steering poll points, the single follow-up poll point, combined flows and regressions.
+ * Driven by a streaming mock LLM (offline).
  */
 import { describe, expect, it } from "vitest";
 import { runAgentLoop, type AgentEventSink } from "../src/agent-loop.ts";
@@ -16,7 +16,7 @@ import type {
 } from "../../00-minimal-llm-call/src/index.ts";
 import { createCalculatorTool, createEchoTool } from "../../00-minimal-llm-call/src/index.ts";
 
-/** 流式 mock LLM：记录每次调用收到的历史（验证 steering/follow-up 进入历史）。 */
+/** Streaming mock LLM: records the history received by each call (verifies that steering/follow-up enter the history). */
 class ScriptedLlm implements LLMAdapter {
   private steps: (AssistantMessageEvent[])[];
   private next = 0;
@@ -75,7 +75,7 @@ function baseContext(): AgentContext {
   return { systemPrompt: "assistant", messages: [], tools: [echo, calculator] };
 }
 
-/** 记录注入消息进入历史的时序（以 LLM 调用为锚点）。 */
+/** Records when injected messages enter the history (anchored on LLM calls). */
 function textsAt(llm: ScriptedLlm, callIndex: number): string[] {
   return llm.seenHistories[callIndex]?.filter((m) => m.role === "user").map((m) => m.text ?? "") ?? [];
 }
@@ -85,7 +85,7 @@ describe("Steering & Follow-up (Chapter 05)", () => {
     let steeringCalls = 0;
     const config: AgentLoopConfig = {
       model: "m",
-      // 初始取点（L167）返回空；轮末取点（L259）返回 steering——区分两种取点（见下一条测试）
+      // The initial poll (L167) returns empty; the end-of-turn poll (L259) returns steering - distinguishes the two poll points (see the next test)
       getSteeringMessages: async () => {
         steeringCalls++;
         return steeringCalls === 2 ? [{ role: "user", text: "mid-run message" }] : [];
@@ -95,18 +95,18 @@ describe("Steering & Follow-up (Chapter 05)", () => {
     const recorder = new EventRecorder();
     const messages = await runAgentLoop([{ role: "user", text: "compute" }], baseContext(), config, llm, recorder.sink);
 
-    // 第一轮 LLM 调用（回合 1）尚未包含 steering
+    // The first LLM call (turn 1) does not contain steering yet
     expect(textsAt(llm, 0)).toEqual(["compute"]);
-    // 第二轮 LLM 调用时历史里已有 steering（注入在回合之间，L182-190）
+    // By the second LLM call the history already contains steering (injected between turns, L182-190)
     expect(textsAt(llm, 1)).toContain("mid-run message");
-    // steering 消息进入 newMessages
+    // The steering message enters newMessages
     expect(messages.some((m) => m.text === "mid-run message")).toBe(true);
-    // steering 消息有消息事件
+    // The steering message has message events
     const startEvents = recorder.events.filter((e) => e.type === "message_start");
     expect(startEvents.some((e) => e.type === "message_start" && e.message.text === "mid-run message")).toBe(true);
 
-    // 事件相对顺序（README 关键事实）：
-    // toolResult 消息事件 → turn_end → 下一 turn_start → steering 消息事件 → 下一 assistant 消息事件
+    // Relative event order (key fact from the README):
+    // toolResult message events → turn_end → next turn_start → steering message events → next assistant message events
     const toolResultMsg = recorder.events.findIndex(
       (e) => e.type === "message_start" && e.message.role === "toolResult",
     );
@@ -123,7 +123,7 @@ describe("Steering & Follow-up (Chapter 05)", () => {
     expect(firstTurnEnd).toBeLessThan(secondTurnStart);
     expect(secondTurnStart).toBeLessThan(steeringMsg);
     expect(steeringMsg).toBeLessThan(secondAssistantMsg);
-    // steering 轮询共三次：初始（空）+ 回合 1 轮末（返回消息）+ 回合 2 轮末（空，内层退出）
+    // Steering is polled three times in total: initial (empty) + end of turn 1 (returns the message) + end of turn 2 (empty, inner loop exits)
     expect(steeringCalls).toBe(3);
   });
 
@@ -131,7 +131,7 @@ describe("Steering & Follow-up (Chapter 05)", () => {
     let steeringCalls = 0;
     const config: AgentLoopConfig = {
       model: "m",
-      // 有界：只返回一次。契约：无消息时必须返回 []（Pi types.ts L242-243），否则内层循环不停
+      // Bounded: returns only once. Contract: must return [] when there are no messages (Pi types.ts L242-243), otherwise the inner loop never stops
       getSteeringMessages: async () => {
         steeringCalls++;
         return steeringCalls === 1 ? [{ role: "user", text: "warm-up message" }] : [];
@@ -140,7 +140,7 @@ describe("Steering & Follow-up (Chapter 05)", () => {
     const llm = new ScriptedLlm([textStream("done")]);
     await runAgentLoop([{ role: "user", text: "compute" }], baseContext(), config, llm, () => {});
 
-    // 第一次 LLM 调用已包含初始 steering
+    // The first LLM call already contains the initial steering
     expect(textsAt(llm, 0)).toEqual(["compute", "warm-up message"]);
   });
 
@@ -160,7 +160,7 @@ describe("Steering & Follow-up (Chapter 05)", () => {
     expect(llm.callCount).toBe(2);
     expect(textsAt(llm, 1)).toContain("new task after exit");
     expect(messages.at(-1)).toMatchObject({ role: "assistant", text: "second round done" });
-    // agent_end 只在最后
+    // agent_end only at the very end
     expect(recorder.types.filter((t) => t === "agent_end")).toHaveLength(1);
   });
 
@@ -188,17 +188,17 @@ describe("Steering & Follow-up (Chapter 05)", () => {
       },
     };
     const llm = new ScriptedLlm([
-      toolStream([{ id: "c1", name: "calculator", args: { a: 1, b: 2 } }]), // 第 1 轮：原任务
-      textStream("100"),                                                    // 第 2 轮：看到 steering 后
-      textStream("echoed hello"),                                           // 第 3 轮：follow-up
+      toolStream([{ id: "c1", name: "calculator", args: { a: 1, b: 2 } }]), // turn 1: the original task
+      textStream("100"),                                                    // turn 2: after seeing steering
+      textStream("echoed hello"),                                           // turn 3: follow-up
     ]);
     const messages = await runAgentLoop([{ role: "user", text: "compute 1+2" }], baseContext(), config, llm, () => {});
 
     expect(llm.callCount).toBe(3);
-    // 历史顺序：原任务 → 工具结果 → steering → 第二回复 → follow-up → 第三回复
+    // History order: original task → tool result → steering → second reply → follow-up → third reply
     const userTexts = messages.filter((m) => m.role === "user").map((m) => m.text);
     expect(userTexts).toEqual(["compute 1+2", "changed my mind, compute 10*10", "now echo hello"]);
-    // 第二轮 LLM 调用时历史包含工具结果与 steering（历史累积正确）
+    // By the second LLM call the history contains the tool result and steering (history accumulates correctly)
     const secondHistory = llm.seenHistories[1];
     expect(secondHistory.some((m) => m.role === "toolResult" && m.text === "3")).toBe(true);
     expect(secondHistory.some((m) => m.role === "user" && m.text === "changed my mind, compute 10*10")).toBe(true);
@@ -209,8 +209,8 @@ describe("Steering & Follow-up (Chapter 05)", () => {
     let followUpCalls = 0;
     const config: AgentLoopConfig = {
       model: "m",
-      // steering：第 1 次（初始取点 L167）返回空，第 2 次（轮末重取 L259）返回 S
-      // → S 出现在第一个回合结束后、第二个回合开始时（回合之间）
+      // Steering: the 1st poll (initial, L167) returns empty, the 2nd (end-of-turn re-poll, L259) returns S
+      // → S appears after the first turn ends and when the second turn starts (between turns)
       getSteeringMessages: async () => {
         steeringCalls++;
         return steeringCalls === 2 ? [{ role: "user", text: "S" }] : [];
@@ -224,17 +224,17 @@ describe("Steering & Follow-up (Chapter 05)", () => {
     const recorder = new EventRecorder();
     await runAgentLoop([{ role: "user", text: "task" }], baseContext(), config, llm, recorder.sink);
 
-    // steering S 的消息事件：发生在第一个 turn_end 之后（回合之间）
+    // Message events for steering S: occur after the first turn_end (between turns)
     const sIdx = recorder.types.findIndex((t, i) => t === "message_start" && recorder.events[i].type === "message_start" && recorder.events[i].message.text === "S");
     const firstTurnEnd = recorder.types.indexOf("turn_end");
     expect(sIdx).toBeGreaterThan(firstTurnEnd);
-    // follow-up F 的消息事件：在 S 之后、agent_end 之前；
-    // 它在被注入的那个回合的开头进入（L182-190），而不是独立出现在 agent_end 前
+    // Message events for follow-up F: after S and before agent_end;
+    // it enters at the start of the turn it was injected into (L182-190), rather than appearing on its own right before agent_end
     const fIdx = recorder.types.findIndex((t, i) => t === "message_start" && recorder.events[i].type === "message_start" && recorder.events[i].message.text === "F");
     const agentEnd = recorder.types.lastIndexOf("agent_end");
     expect(fIdx).toBeGreaterThan(sIdx);
     expect(fIdx).toBeLessThan(agentEnd);
-    expect(llm.callCount).toBe(3); // 原任务 → steering 后 → follow-up 后
+    expect(llm.callCount).toBe(3); // original task → after steering → after follow-up
   });
 
   it("copy policy: a consumer mutating the steering message_end payload does not pollute internal history", async () => {
@@ -248,7 +248,7 @@ describe("Steering & Follow-up (Chapter 05)", () => {
     };
     const llm = new ScriptedLlm([toolStream([{ id: "c1", name: "calculator", args: { a: 1, b: 2 } }]), textStream("done")]);
     let mutated = false;
-    // 消费者收到 message_end 后篡改事件 payload（payload 是浅拷贝快照）
+    // The consumer mutates the event payload after receiving message_end (the payload is a shallow-copy snapshot)
     const sink: AgentEventSink = (event) => {
       if (event.type === "message_end" && event.message.role === "user" && event.message.text === "mid-run message") {
         event.message.text = "MUTATED";
@@ -257,12 +257,12 @@ describe("Steering & Follow-up (Chapter 05)", () => {
     };
     const messages = await runAgentLoop([{ role: "user", text: "compute" }], baseContext(), config, llm, sink);
 
-    // 篡改确实发生在事件侧
+    // The mutation really did happen on the event side
     expect(mutated).toBe(true);
-    // 内部历史（下一轮 LLM input）未被污染
+    // The internal history (the next LLM input) is not polluted
     expect(textsAt(llm, 1)).toContain("mid-run message");
     expect(textsAt(llm, 1)).not.toContain("MUTATED");
-    // 返回的 newMessages 未被污染
+    // The returned newMessages are not polluted
     expect(messages.some((m) => m.text === "mid-run message")).toBe(true);
     expect(messages.some((m) => m.text === "MUTATED")).toBe(false);
   });
@@ -289,10 +289,10 @@ describe("Steering & Follow-up (Chapter 05)", () => {
     const recorder = new EventRecorder();
     const messages = await runAgentLoop([{ role: "user", text: "task" }], baseContext(), config, llm, recorder.sink);
 
-    // 同一次数组内顺序保持：下一次 LLM input 按同序看到（S1→S2、F1→F2）
+    // Order within a single array is preserved: the next LLM input sees them in the same order (S1→S2, F1→F2)
     expect(textsAt(llm, 1)).toEqual(["task", "S1", "S2"]);
     expect(textsAt(llm, 2)).toEqual(["task", "S1", "S2", "F1", "F2"]);
-    // 每条消息分别产生 message_start / message_end，不合并成一条
+    // Each message produces its own message_start / message_end; they are not merged into one
     const dynTexts = ["S1", "S2", "F1", "F2"];
     const startTexts = recorder.events.flatMap((e) =>
       e.type === "message_start" && e.message.role === "user" && dynTexts.includes(e.message.text ?? "")
@@ -306,7 +306,7 @@ describe("Steering & Follow-up (Chapter 05)", () => {
     );
     expect(startTexts).toEqual(["S1", "S2", "F1", "F2"]);
     expect(endTexts).toEqual(["S1", "S2", "F1", "F2"]);
-    // newMessages 最终顺序：initial → S1 → S2 → F1 → F2
+    // Final order of newMessages: initial → S1 → S2 → F1 → F2
     expect(messages.filter((m) => m.role === "user").map((m) => m.text)).toEqual(["task", "S1", "S2", "F1", "F2"]);
   });
 });

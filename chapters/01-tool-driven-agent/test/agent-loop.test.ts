@@ -1,6 +1,6 @@
 /**
- * 01 章测试：Tool Calling 循环（流式 mock 驱动，离线）。
- * mock 事件序列构造参考 00 基座的 AssistantMessageEvent（start + done，可含 delta）。
+ * Chapter 01 tests: the Tool Calling loop (driven by a streaming mock, offline).
+ * The mock event sequences are modeled on the Chapter 00 foundation's AssistantMessageEvent (start + done, optionally with deltas).
  */
 import { describe, expect, it } from "vitest";
 import { agentLoop } from "../src/agent-loop.ts";
@@ -8,7 +8,7 @@ import type { LLMAdapter, LLMRequest } from "../../00-minimal-llm-call/src/index
 import type { AssistantMessage, AssistantMessageEvent, Message, Tool } from "../../00-minimal-llm-call/src/index.ts";
 import { createCalculatorTool, createEchoTool } from "../../00-minimal-llm-call/src/index.ts";
 
-/** 流式 mock LLM：按脚本步骤逐轮返回事件序列，并记录每次输入。 */
+/** Streaming mock LLM: returns event sequences turn by turn following scripted steps, and records every input. */
 class ScriptedLlm implements LLMAdapter {
   private steps: (AssistantMessageEvent[])[];
   private next = 0;
@@ -30,7 +30,7 @@ class ScriptedLlm implements LLMAdapter {
   }
 }
 
-/** 构造文本回复的事件序列。 */
+/** Builds the event sequence for a text reply. */
 function textStream(text: string, stopReason: AssistantMessage["stopReason"] = "end_turn"): AssistantMessageEvent[] {
   return [
     { type: "start", partial: { role: "assistant", stopReason } },
@@ -38,7 +38,7 @@ function textStream(text: string, stopReason: AssistantMessage["stopReason"] = "
   ];
 }
 
-/** 构造工具调用的事件序列。 */
+/** Builds the event sequence for a tool call. */
 function toolStream(id: string, name: string, args: Record<string, unknown>): AssistantMessageEvent[] {
   const partial: AssistantMessage = {
     role: "assistant",
@@ -102,7 +102,7 @@ describe("agentLoop (01: Tool Calling, streaming interface)", () => {
       llm,
     });
 
-    // 内部消息模型：toolResult 保持独立角色（convertToLlm 的合并发生在 adapter 内部，provider 侧）
+    // Internal message model: toolResult keeps its own role (the convertToLlm merge happens inside the adapter, on the provider side)
     const secondInput = llm.inputs[1].messages;
     expect(secondInput[1]).toMatchObject({ role: "assistant", toolCalls: [{ name: "calculator" }] });
     expect(secondInput[2]).toMatchObject({ role: "toolResult", toolCallId: "call_1", text: "42", isError: false });

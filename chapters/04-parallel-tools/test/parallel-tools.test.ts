@@ -1,7 +1,7 @@
 /**
- * 04 章测试：Parallel Tool Execution——两阶段并行、消息保序、
- * end 事件完成顺序、分流（sequential/executionMode）、immediate 失败、terminate 延续。
- * 流式 mock LLM 驱动（离线）。
+ * Chapter 04 tests: Parallel Tool Execution - two-phase parallelism, message order preservation,
+ * end-event completion order, dispatch (sequential/executionMode), immediate failures, terminate continuation.
+ * Driven by a streaming mock LLM (offline).
  */
 import { describe, expect, it } from "vitest";
 import { runAgentLoop, type AgentEventSink } from "../src/agent-loop.ts";
@@ -16,7 +16,7 @@ import type {
 } from "../../00-minimal-llm-call/src/index.ts";
 import { createCalculatorTool, createEchoTool } from "../../00-minimal-llm-call/src/index.ts";
 
-/** 流式 mock LLM。 */
+/** Streaming mock LLM. */
 class ScriptedLlm implements LLMAdapter {
   private steps: (AssistantMessageEvent[])[];
   private next = 0;
@@ -72,7 +72,7 @@ class EventRecorder {
 const echo = createEchoTool();
 const calculator = createCalculatorTool();
 
-/** 延迟工具：executionMs 毫秒后完成。 */
+/** Delayed tool: completes after executionMs milliseconds. */
 function slowTool(name: string, delayMs: number): Tool {
   return {
     name,
@@ -112,7 +112,7 @@ describe("Parallel Tool Execution (Chapter 04)", () => {
     const ends = recorder.toolEventsOf("tool_execution_end");
     expect(starts).toHaveLength(3);
     expect(ends).toHaveLength(3);
-    // 两阶段：全部 start 先于第一个 end
+    // Two phases: every start precedes the first end
     const startIdx = recorder.events.findIndex((e) => e.type === "tool_execution_start");
     const firstEndIdx = recorder.events.findIndex((e) => e.type === "tool_execution_end");
     const lastStartIdx = recorder.events.map((e) => e.type).lastIndexOf("tool_execution_start");
@@ -121,7 +121,7 @@ describe("Parallel Tool Execution (Chapter 04)", () => {
   });
 
   it("end events in completion order, toolResult messages in assistant source order", async () => {
-    // 源顺序：fast1(10ms) → slow200(200ms) → fast2(10ms)
+    // Source order: fast1(10ms) → slow200(200ms) → fast2(10ms)
     const llm = new ScriptedLlm([
       toolStream([
         { id: "c1", name: "fast1", args: {} },
@@ -139,13 +139,13 @@ describe("Parallel Tool Execution (Chapter 04)", () => {
       recorder.sink,
     );
 
-    // end 完成顺序：fast1、fast2（并行完成）、slow200 最后
+    // End completion order: fast1, fast2 (finish in parallel), slow200 last
     const endOrder = recorder.toolEventsOf("tool_execution_end").map((e) => (e.type === "tool_execution_end" ? e.toolName : ""));
     expect(endOrder[0]).toBe("fast1");
     expect(endOrder[1]).toBe("fast2");
     expect(endOrder[2]).toBe("slow200");
 
-    // 消息源顺序：fast1 → slow200 → fast2（与 assistant 请求顺序一致）
+    // Message source order: fast1 → slow200 → fast2 (matches the order of the assistant's requests)
     const resultNames = messages.filter((m) => m.role === "toolResult").map((m) => m.toolName);
     expect(resultNames).toEqual(["fast1", "slow200", "fast2"]);
   });
@@ -272,9 +272,9 @@ describe("Parallel Tool Execution (Chapter 04)", () => {
       () => {},
       aborted.signal,
     );
-    // 阶段 1 prepare 前 abort 检查：echo 被 Operation aborted 拦截，guard 不再 prepare
+    // Abort check before phase 1 prepare: echo is intercepted with Operation aborted, guard is no longer prepared
     expect(executed).toEqual([]);
-    expect(llm.callCount).toBe(2);  // 错误结果回传后循环继续
+    expect(llm.callCount).toBe(2);  // the loop continues after the error result is sent back
   });
 
   it("carried over: in parallel mode, stop only if the whole batch terminates", async () => {
@@ -351,7 +351,7 @@ describe("Parallel Tool Execution (Chapter 04)", () => {
           timeline.push(`${toolCall.name}-hook-start`);
           hookDepth++;
           if (hookDepth > 1) hookOverlap = true;
-          await sleep(20); // 拉长 hook，制造可检测的重叠窗口
+          await sleep(20); // stretch the hook to create a detectable overlap window
           hookDepth--;
           timeline.push(`${toolCall.name}-hook-end`);
         },
@@ -360,18 +360,18 @@ describe("Parallel Tool Execution (Chapter 04)", () => {
       () => {},
     );
 
-    // 1. hook 调用顺序严格等于 assistant 源序，且互不重叠
+    // 1. Hook call order strictly equals the assistant source order, with no overlap
     expect(timeline.slice(0, 6)).toEqual([
       "tA-hook-start", "tA-hook-end",
       "tB-hook-start", "tB-hook-end",
       "tC-hook-start", "tC-hook-end",
     ]);
     expect(hookOverlap).toBe(false);
-    // 2. prepare 阶段完全结束（全部 hook-end 之后）才有任何 execute 开始
+    // 2. No execute starts until the prepare phase has fully finished (after every hook-end)
     const execEvents = timeline.slice(6);
-    expect(execEvents).toHaveLength(6); // 3 个 exec-start + 3 个 exec-end
+    expect(execEvents).toHaveLength(6); // 3 exec-start + 3 exec-end
     expect(execEvents.filter((e) => e.endsWith("-exec-start"))).toHaveLength(3);
-    // 3. execute 阶段允许重叠（并发证据）
+    // 3. The execute phase may overlap (evidence of concurrency)
     expect(execOverlap).toBe(true);
   });
 
@@ -392,7 +392,7 @@ describe("Parallel Tool Execution (Chapter 04)", () => {
           break;
       }
     };
-    // 源顺序：A=slowA(150ms) → B=ghost(immediate 未找到) → C=fastC(20ms)
+    // Source order: A=slowA(150ms) → B=ghost(immediate, not found) → C=fastC(20ms)
     const llm = new ScriptedLlm([
       toolStream([
         { id: "A", name: "slowA", args: {} },
@@ -410,15 +410,15 @@ describe("Parallel Tool Execution (Chapter 04)", () => {
     );
 
     const idxOf = (label: string): number => timeline.indexOf(label);
-    // 1. starts 按源序发（prepare 阶段逐个）
+    // 1. Starts are emitted in source order (one by one during the prepare phase)
     expect(timeline.filter((e) => e.startsWith("start:"))).toEqual(["start:slowA", "start:ghost", "start:fastC"]);
-    // 2. B 的 immediate end 在 prepare 阶段（早于 fastC 的 start，即早于 execute 阶段）
+    // 2. B's immediate end happens in the prepare phase (before fastC's start, i.e. before the execute phase)
     expect(idxOf("end:ghost")).toBeLessThan(idxOf("start:fastC"));
     expect(idxOf("end:ghost")).toBeLessThan(idxOf("end:fastC"));
     expect(idxOf("end:ghost")).toBeLessThan(idxOf("end:slowA"));
-    // 3. 完成序：C 早于 A（完成顺序 ≠ 源顺序）
+    // 3. Completion order: C before A (completion order ≠ source order)
     expect(idxOf("end:fastC")).toBeLessThan(idxOf("end:slowA"));
-    // 4. 全部 tool_execution_end 先于全部 toolResult 消息事件
+    // 4. Every tool_execution_end precedes every toolResult message event
     const endIdx = [idxOf("end:ghost"), idxOf("end:fastC"), idxOf("end:slowA")];
     const msgIdx = [idxOf("msg:slowA"), idxOf("msg:ghost"), idxOf("msg:fastC")];
     for (const m of msgIdx) {
@@ -426,7 +426,7 @@ describe("Parallel Tool Execution (Chapter 04)", () => {
         expect(m).toBeGreaterThan(e);
       }
     }
-    // 5. 消息按 assistant 源序 A → B → C（消息提交顺序 ≠ 完成顺序）
+    // 5. Messages follow the assistant source order A → B → C (message commit order ≠ completion order)
     expect(timeline.filter((e) => e.startsWith("msg:"))).toEqual(["msg:slowA", "msg:ghost", "msg:fastC"]);
   });
 });

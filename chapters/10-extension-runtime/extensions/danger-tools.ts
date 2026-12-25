@@ -1,7 +1,7 @@
 /**
- * 教学扩展：危险工具集（被 guard 拦截的演示对象）。
- * delete_file：删除单个文件（演示用临时文件）；被 guard 的 tool_call 拦截时不会执行。
- * 说明：只删除单个文件，不做递归；guard 拦截后 execute 根本不触发。
+ * Teaching extension: a set of dangerous tools (the demo target intercepted by guard).
+ * delete_file: deletes a single file (a temporary file for the demo); it does not run when guard's tool_call intercepts it.
+ * Note: it deletes only a single file, never recursively; after guard intercepts, execute is never triggered at all.
  */
 import { rm } from "node:fs/promises";
 import type { ExtensionAPI } from "../src/extension-api.ts";

@@ -1,7 +1,7 @@
 /**
- * 02 章测试：完整 Agent Runtime——事件序列、流式增量（message_update/partial 快照）、
- * 终止语义（error/aborted/length）、newMessages、context 快照隔离、EventStream 入口。
- * 流式 mock LLM 驱动（离线）。
+ * Chapter 02 tests: the full Agent Runtime - event sequences, streaming deltas (message_update/partial snapshots),
+ * termination semantics (error/aborted/length), newMessages, context snapshot isolation, and the EventStream entry point.
+ * Driven by a streaming mock LLM (offline).
  */
 import { describe, expect, it, vi } from "vitest";
 import { agentLoop, runAgentLoop, type AgentEventSink } from "../src/agent-loop.ts";
@@ -9,7 +9,7 @@ import type { LLMAdapter, LLMRequest } from "../../00-minimal-llm-call/src/index
 import type { AgentContext, AgentEvent, AssistantMessage, AssistantMessageEvent, Message, Tool } from "../../00-minimal-llm-call/src/index.ts";
 import { createCalculatorTool, createEchoTool } from "../../00-minimal-llm-call/src/index.ts";
 
-/** 流式 mock LLM：按脚本步骤逐轮返回事件序列。 */
+/** Streaming mock LLM: returns event sequences turn by turn following scripted steps. */
 class ScriptedLlm implements LLMAdapter {
   private steps: (AssistantMessageEvent[])[];
   private next = 0;
@@ -20,8 +20,8 @@ class ScriptedLlm implements LLMAdapter {
   }
 
   async *complete(input: LLMRequest): AsyncIterable<AssistantMessageEvent> {
-    // 快照请求时刻的 messages：循环会把新消息 push 进同一数组引用，
-    // 「下一轮 LLM 请求携带更新后的历史」必须以请求时刻为准断言
+    // Snapshot the messages at request time: the loop pushes new messages into the same array reference,
+    // so "the next LLM request carries the updated history" must be asserted as of request time
     this.inputs.push({ ...input, messages: [...input.messages] });
     const events = this.steps[Math.min(this.next, this.steps.length - 1)];
     this.next++;
@@ -33,7 +33,7 @@ class ScriptedLlm implements LLMAdapter {
   }
 }
 
-/** 文本分段流：text 分 chunks 段逐步到达。 */
+/** Chunked text stream: the text arrives step by step in chunks. */
 function textStream(chunks: string[], stopReason: AssistantMessage["stopReason"] = "end_turn"): AssistantMessageEvent[] {
   const events: AssistantMessageEvent[] = [];
   let acc = "";
@@ -46,7 +46,7 @@ function textStream(chunks: string[], stopReason: AssistantMessage["stopReason"]
   return events;
 }
 
-/** 工具调用流：toolcall_start（完整参数）→ done。 */
+/** Tool call stream: toolcall_start (with complete arguments) → done. */
 function toolStream(id: string, name: string, args: Record<string, unknown>): AssistantMessageEvent[] {
   const partial: AssistantMessage = {
     role: "assistant",
@@ -77,7 +77,7 @@ function baseContext(extra?: Partial<AgentContext>): AgentContext {
   return { systemPrompt: "Assistant", messages: [{ role: "user", text: "hello" }], tools: [echo, calculator], ...extra };
 }
 
-describe("runAgentLoop（02：Agent Runtime）", () => {
+describe("runAgentLoop (02: Agent Runtime)", () => {
   it("event sequence: agent → turn → message → turn_end → agent_end (one text turn)", async () => {
     const llm = new ScriptedLlm([textStream(["Hello!"])]);
     const recorder = new EventRecorder();
@@ -89,7 +89,7 @@ describe("runAgentLoop（02：Agent Runtime）", () => {
       "message_start",
       "message_end",
       "message_start",
-      "message_update", // 流式增量：单段文本 1 次（02 章消费增量）
+      "message_update", // streaming delta: once for a single text chunk (Chapter 02 consumes deltas)
       "message_end",
       "turn_end",
       "agent_end",
@@ -113,14 +113,14 @@ describe("runAgentLoop（02：Agent Runtime）", () => {
       "message_start",
       "message_end",
       "message_start",
-      "message_update", // toolcall_start 增量
+      "message_update", // toolcall_start delta
       "message_end",
       "message_start", // toolResult
       "message_end",
       "turn_end",
       "turn_start",
       "message_start",
-      "message_update", // text_delta 增量
+      "message_update", // text_delta delta
       "message_end",
       "turn_end",
       "agent_end",
@@ -151,16 +151,16 @@ describe("runAgentLoop（02：Agent Runtime）", () => {
     await runAgentLoop([{ role: "user", text: "hi" }], baseContext(), { model: "m" }, llm, recorder.sink);
 
     const updates = recorder.events.filter((e) => e.type === "message_update");
-    // 若 payload 是 delta，"AB" 应为 "B"；第二次 update 已含全部文本 = 完整快照的证据
+    // If the payload were a delta, "AB" would be "B"; the second update already contains the full text = evidence of a full snapshot
     expect(updates[1]).toMatchObject({ message: { text: "AB" } });
     if (updates[1]?.type === "message_update") {
       expect(updates[1].assistantMessageEvent.type).toBe("text_delta");
     }
-    // 注：「快照替换写入了 history」的可观察断言在下一个测试（history 链路）——本测试只锁定 payload 形状
+    // Note: the observable assertion that "the snapshot replacement was written into history" is in the next test (the history path) - this test only pins down the payload shape
   });
 
   it("history pipeline: partial replaced + finalized on done + toolResult added to history → the next LLM request carries the updated history", async () => {
-    // 第一轮：text 增量与工具调用先后到达（partial 逐步替换 context 末条）
+    // Turn one: the text delta and the tool call arrive one after the other (partial progressively replaces the last context entry)
     const startPartial: AssistantMessage = { role: "assistant", stopReason: "tool_use" };
     const withText: AssistantMessage = { role: "assistant", stopReason: "tool_use", text: "Let me check" };
     const withCall: AssistantMessage = {
@@ -180,13 +180,13 @@ describe("runAgentLoop（02：Agent Runtime）", () => {
     ]);
     await runAgentLoop([{ role: "user", text: "Calculate it" }], baseContext(), { model: "m" }, llm, () => {});
 
-    // 第二轮 LLM 请求（请求时刻快照）必须看到第一轮最终 assistant + 对应 toolResult
+    // The second LLM request (snapshot at request time) must see turn one's final assistant + the corresponding toolResult
     const secondRequest = llm.inputs[1];
-    // baseContext 自带 1 条历史 user：请求 = [历史 user, 本轮 user, 第一轮 assistant, toolResult]
+    // baseContext comes with 1 historical user message: request = [historical user, this run's user, turn one assistant, toolResult]
     expect(secondRequest.messages.map((m) => m.role)).toEqual(["user", "user", "assistant", "toolResult"]);
     expect(secondRequest.messages.at(-2)).toMatchObject({
       role: "assistant",
-      text: "Let me check", // done 落定的最终文本，而非某个中间 delta
+      text: "Let me check", // the final text settled at done, not some intermediate delta
       toolCalls: [{ id: "call_1", name: "calculator", arguments: { a: 12, b: 30 } }],
     });
     expect(secondRequest.messages.at(-1)).toMatchObject({
@@ -289,10 +289,10 @@ describe("runAgentLoop（02：Agent Runtime）", () => {
     const truncated = messages.find((m) => m.role === "toolResult");
     expect(truncated).toMatchObject({ isError: true, toolName: "echo" });
     expect(truncated?.text).toContain("token limit");
-    // Pi L216：截断批 terminate=false → 继续循环，模型基于错误结果重发完整参数（第二轮）
+    // Pi L216: a truncated batch has terminate=false → the loop continues and the model resends complete arguments based on the error results (turn two)
     expect(calls).toBe(2);
     expect(messages.at(-1)?.text).toBe("Done after retry");
-    // Pi L386-403：截断结果事件齐全（tool_execution_start/end + 消息事件）
+    // Pi L386-403: the truncation result has the full set of events (tool_execution_start/end + message events)
     const truncToolEvents = events.filter(
       (e) => (e.type === "tool_execution_start" || e.type === "tool_execution_end") && e.toolCallId === "call_1",
     );
@@ -309,7 +309,7 @@ describe("runAgentLoop（02：Agent Runtime）", () => {
       name: "echo_first",
       async execute(args: never) {
         executed.push("first");
-        controller.abort(); // 工具执行期间触发 abort：循环在第一个工具返回后 break（教学 L134-137）
+        controller.abort(); // trigger abort during tool execution: the loop breaks after the first tool returns (teaching L134-137)
         return echo.execute(args);
       },
     };
@@ -329,7 +329,7 @@ describe("runAgentLoop（02：Agent Runtime）", () => {
         { id: "c2", name: "echo_second", arguments: { text: "b" } },
       ],
     };
-    // 第二轮：abort 后仍进入下一轮（hasMoreToolCalls=true）；真实 adapter 此时会因 signal 返回 aborted → 终止①
+    // Turn two: after abort the loop still enters the next turn (hasMoreToolCalls=true); a real adapter would then return aborted because of the signal → termination ①
     const aborted: AssistantMessage = { role: "assistant", stopReason: "aborted", errorMessage: "Operation aborted" };
     const llm = new ScriptedLlm([
       [
@@ -352,17 +352,17 @@ describe("runAgentLoop（02：Agent Runtime）", () => {
       controller.signal,
     );
 
-    expect(executed).toEqual(["first"]); // 第二个工具从未执行（Pi L478-480 break）
+    expect(executed).toEqual(["first"]); // the second tool was never executed (Pi L478-480 break)
     const toolResults = messages.filter((m) => m.role === "toolResult");
-    expect(toolResults).toHaveLength(1); // 已完成的第一个 toolResult 正常入史
+    expect(toolResults).toHaveLength(1); // the completed first toolResult enters the history normally
     expect(toolResults[0]).toMatchObject({ toolCallId: "c1", toolName: "echo_first" });
     const turnEnds = recorder.events.filter((e) => e.type === "turn_end");
-    expect(turnEnds).toHaveLength(2); // 工具轮与 aborted 轮均正确收尾
+    expect(turnEnds).toHaveLength(2); // both the tool turn and the aborted turn are closed properly
     if (turnEnds[0]?.type === "turn_end") {
       expect(turnEnds[0].toolResults).toHaveLength(1);
     }
-    expect(llm.callCount).toBe(2); // abort 后仍进入下一轮，第二轮以 aborted 终止
-    expect(recorder.events.at(-1)?.type).toBe("agent_end"); // 生命周期正确收尾
+    expect(llm.callCount).toBe(2); // after abort the loop still enters the next turn, which terminates with aborted
+    expect(recorder.events.at(-1)?.type).toBe("agent_end"); // the lifecycle is closed properly
     expect(messages.at(-1)).toMatchObject({ role: "assistant", stopReason: "aborted" });
   });
 
@@ -402,7 +402,7 @@ describe("runAgentLoop（02：Agent Runtime）", () => {
   it("agentLoop error fallback: when the background runner throws, the stream still ends and result() is [] (teaching enhancement)", async () => {
     const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
-      // 契约违反场景：adapter 失败本应编码进 done 的 stopReason，此处模拟 runner 级异常（真实挂起风险）
+      // Contract violation scenario: an adapter failure should be encoded into done's stopReason; here we simulate a runner-level exception (a real hang risk)
       const throwingLlm: LLMAdapter = {
         async *complete() {
           throw new Error("LLM blew up");
@@ -416,10 +416,10 @@ describe("runAgentLoop（02：Agent Runtime）", () => {
       }
       const result = await stream.result();
 
-      // 失败前已发出的事件仍可消费，随后流正常终止——消费者不永久挂起
+      // Events emitted before the failure can still be consumed, then the stream terminates normally - the consumer does not hang forever
       expect(types).toEqual(["agent_start", "turn_start", "message_start", "message_end"]);
-      expect(result).toEqual([]); // 当前约定：runner 异常 → 空结果（Pi 无 catch，reject 时流挂起）
-      expect(consoleSpy).toHaveBeenCalled(); // 异常留痕
+      expect(result).toEqual([]); // current convention: runner exception → empty result (Pi has no catch, so the stream hangs on reject)
+      expect(consoleSpy).toHaveBeenCalled(); // the exception leaves a trace
     } finally {
       consoleSpy.mockRestore();
     }

@@ -1,14 +1,14 @@
 /**
- * 真实 API 演示：Parallel Tool Execution——两阶段并行与事件双顺序。
- * 输出层级：agent（==）/ turn（--）/ tool（·，缩进 4 格）/ toolResult 消息（缩进 6 格）。
- * 前置条件：可用的 LLM API 凭据；模型经环境变量 CLAUDE_MODEL 指定。
- * 运行：npm run demo
+ * Real API demo: Parallel Tool Execution - two-phase parallelism and the dual event ordering.
+ * Output levels: agent (==) / turn (--) / tool (·, indented 4 spaces) / toolResult message (indented 6 spaces).
+ * Prerequisites: usable LLM API credentials; the model is set via the CLAUDE_MODEL environment variable.
+ * Run: npm run demo
  */
 import { AnthropicLlmAdapter, createCalculatorTool, createEchoTool } from "../../00-minimal-llm-call/src/index.ts";
 import type { Tool } from "../../00-minimal-llm-call/src/index.ts";
 import { agentLoop } from "./agent-loop.ts";
 
-/** 慢工具：演示并发（延迟 800ms，与快工具并行时总耗时约等于最慢者）。 */
+/** Slow tool: demonstrates concurrency (800ms delay; when run in parallel with the fast tools, total time is roughly that of the slowest one). */
 function slowTool(name: string, delayMs: number): Tool {
   return {
     name,
@@ -44,7 +44,7 @@ async function main(): Promise<void> {
   );
 
   const startTime = Date.now();
-  let sawMultiToolBatch = false; // 是否有任何一轮出现 >1 个工具调用（并行批次）
+  let sawMultiToolBatch = false; // whether any turn produced >1 tool call (a parallel batch)
   for await (const event of stream) {
     switch (event.type) {
       case "turn_start":
@@ -80,7 +80,7 @@ async function main(): Promise<void> {
   const messages = await stream.result();
   console.log(`\n=== Final reply: ${messages.at(-1)?.text ?? "(none)"}`);
   console.log(`Total time: ${Date.now() - startTime}ms`);
-  // 只有真实出现 multi-tool batch 时才给出并行说明；双顺序的稳定证据由测试提供
+  // Only print the parallelism note when a multi-tool batch actually occurred; stable evidence of the dual ordering is provided by the tests
   if (sawMultiToolBatch) {
     console.log("A parallel batch occurred: total time should be close to the slowest tool, not the sum (both orders are covered by the tests).");
   } else {

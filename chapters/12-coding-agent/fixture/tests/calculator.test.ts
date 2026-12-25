@@ -1,6 +1,6 @@
 /**
- * 计算器测试（脚本式断言：非零退出码即失败，bash npm test 的输出可读）。
- * add(2, 3) 应等于 5，当前实现误写成减法会断言失败，修复后通过。
+ * Calculator tests (script-style assertions: a non-zero exit code means failure, bash npm test output stays readable).
+ * add(2, 3) should equal 5; the current implementation mistakenly uses subtraction so the assertion fails, and passes after the fix.
  */
 import { strict as assert } from "node:assert";
 import { add, multiply } from "../src/calculator.ts";

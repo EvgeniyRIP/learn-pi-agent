@@ -1,19 +1,19 @@
 /**
- * 00 章测试：AnthropicLlmAdapter 全链路流式事件映射。
+ * Chapter 00 tests: end-to-end streaming event mapping in AnthropicLlmAdapter.
  *
- * 基座层关键路径覆盖：start 时序、增量累积、
- * thinking 签名（signature_delta）、apiKey 头、refusal、resolvedModel、
- * redacted_thinking、pause_turn 映射。本文件用 vi.mock 注入 SDK mock，离线验证。
+ * Covers the critical paths of the foundation layer: start timing, delta accumulation,
+ * thinking signatures (signature_delta), the apiKey header, refusal, resolvedModel,
+ * redacted_thinking, and pause_turn mapping. This file injects an SDK mock via vi.mock and verifies everything offline.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AssistantMessage, AssistantMessageEvent, Message, StopReason } from "../src/types.ts";
 
 const asst = (m: Partial<AssistantMessage>): AssistantMessage => ({ role: "assistant", stopReason: "end_turn", ...m });
 
-/** 记录流事件序列的 mock SDK。 */
+/** A mock SDK that records the sequence of stream events. */
 const streamEvents: (Record<string, unknown>)[] = [];
 const calls: { headers?: Record<string, string>; model?: string }[] = [];
-/** 模拟请求过程中的 provider 异常：非空时 mock 流在产完预置事件后抛出。 */
+/** Simulates a provider exception mid-request: when non-empty, the mock stream throws after yielding the preset events. */
 let mockFailure: Error | null = null;
 
 vi.mock("@anthropic-ai/sdk", () => {
@@ -47,7 +47,7 @@ const req = {
   tools: [],
 };
 
-/** 事件构造器：简化事件形状。 */
+/** Event builders: simplified event shapes. */
 const textBlockStart = { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } };
 const textDelta = (t: string) => ({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: t } });
 const thinkingBlockStart = { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "" } };
@@ -74,18 +74,18 @@ describe("adapter end to end (vs Pi anthropic-messages.ts L575-795)", () => {
   it("yields start after stream() is created (mutating the start partial does not affect the sent request)", async () => {
     streamEvents.push(textBlockStart, textDelta("Hello"), { type: "content_block_stop", index: 0 }, messageDelta("end_turn"));
     const llm = new AnthropicLlmAdapter({ model: "claude-test" });
-    // AsyncIterable 手动迭代：取第一个事件（start）
+    // Iterate the AsyncIterable manually: take the first event (start)
     const events: AssistantMessageEvent[] = [];
     for await (const e of llm.complete(req)) {
       events.push(e);
-      break;  // 只取 start
+      break;  // take only start
     }
     const first = events[0];
     expect(first?.type).toBe("start");
-    // 消费方把 start 的 partial 推入自己的 context（教学循环的用法）
+    // The consumer pushes the start partial into its own context (as the teaching loop does)
     const consumed = first as { type: "start"; partial: { text?: string } };
     consumed.partial.text = "tampered";
-    // 请求已发出的证据：start 事件到达前 mock 已被调用（请求体已在 stream() 时快照）
+    // Evidence that the request was already sent: the mock was called before the start event arrived (the request body was snapshotted at stream() time)
     expect(calls.length).toBe(1);
   });
 
@@ -173,9 +173,9 @@ describe("adapter end to end (vs Pi anthropic-messages.ts L575-795)", () => {
     streamEvents.push(textBlockStart, textDelta("partial content received"));
     mockFailure = new Error("provider stream broken");
     const llm = new AnthropicLlmAdapter({ model: "claude-test" });
-    // 契约断言：消费方完整消费事件流而没有收到任何 throw
+    // Contract assertion: the consumer drains the whole event stream without receiving any throw
     const events = await drain(llm.complete(req));
-    // 失败发生在请求建立之后（start 已发出、部分文本已到达）
+    // The failure happens after the request was established (start already emitted, partial text already arrived)
     expect(events.map((e) => e.type)).toEqual(["start", "text_delta", "done"]);
     const done = events.at(-1) as { type: "done"; partial: { stopReason?: StopReason; errorMessage?: string } };
     expect(done.type).toBe("done");

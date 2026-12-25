@@ -1,6 +1,6 @@
 /**
- * 计算器 CLI 入口：node --import tsx src/index.ts 2 3 输出 add(2, 3) 的结果。
- * 运行 npm test 前可先手动验证行为。
+ * Calculator CLI entry point: node --import tsx src/index.ts 2 3 prints the result of add(2, 3).
+ * You can verify the behavior manually before running npm test.
  */
 import { add } from "./calculator.ts";
 

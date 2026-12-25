@@ -1,34 +1,34 @@
 /**
- * 07 章 Phase 2：Entry 树 JSONL 持久化（对应 coding-agent v3 文件格式，docs/session-format.md）。
- * 10 章组装复用：本文件与 07 章 jsonl.ts 保持同步。
+ * Chapter 07 Phase 2: JSONL persistence of the Entry tree (corresponds to the coding-agent v3 file format, docs/session-format.md).
+ * Reused for Chapter 10 assembly: this file is kept in sync with the Chapter 07 jsonl.ts.
  *
- * 与 Phase 1（session.ts）的格式演进：
- * - v1（Phase 1 脚手架）：头行 + 消息行，线性；
- * - v2（本文件）：头行 + entry 行，id/parentId 成树，原地分支不建新文件。
- * Pi 的版本演进相同（session-format.md：Version 1 linear → Version 2 tree）。
+ * Format evolution from Phase 1 (session.ts):
+ * - v1 (Phase 1 scaffold): header line + message lines, linear;
+ * - v2 (this file): header line + entry lines, id/parentId form a tree, branching in place without creating a new file.
+ * Pi's version evolution is the same (session-format.md: Version 1 linear → Version 2 tree).
  *
- * 容错沿用 Phase 1：损坏行跳过继续、缺尾换行 append 先补换行；
- * Pi 的原子修复（harness/session/jsonl/storage.ts L86-106 torn tail 重写）教学不展开。
+ * Fault tolerance carried over from Phase 1: corrupted lines are skipped, and a missing trailing newline is added before append;
+ * Pi's atomic repair (harness/session/jsonl/storage.ts L86-106 torn tail rewrite) is not covered in teaching.
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { TreeSession, type Entry } from "./session-tree.ts";
 
-/** 会话头（v2 = Entry 树格式）。 */
+/** Session header (v2 = Entry tree format). */
 export interface TreeSessionHeader {
   version: 2;
   systemPrompt: string;
   model: string;
 }
 
-/** 追加 entry 行到会话文件（Pi JsonlSessionRepo append 语义 + Phase 1 容错）。 */
+/** Append an entry line to the session file (Pi JsonlSessionRepo append semantics + Phase 1 fault tolerance). */
 export function appendEntries(file: string, header: TreeSessionHeader, entries: Entry[]): void {
   const lines: string[] = [];
-  // 文件存在且非空才算「已有会话」；空文件（如 clearSession 后）需要重新写头
+  // Only an existing, non-empty file counts as an "existing session"; an empty file (e.g. after clearSession) needs the header rewritten
   const hasContent = existsSync(file) && readFileSync(file, "utf-8").trim() !== "";
   if (!hasContent) {
     lines.push(JSON.stringify(header));
   } else {
-    // 文件存在但缺尾换行（崩溃截断等）时先补换行，避免与下一行合并成损坏 JSON
+    // If the file exists but lacks a trailing newline (crash truncation, etc.), add a newline first to avoid merging with the next line into corrupted JSON
     const existing = readFileSync(file, "utf-8");
     if (!existing.endsWith("\n")) {
       writeFileSync(file, "\n", { flag: "a" });
@@ -40,7 +40,7 @@ export function appendEntries(file: string, header: TreeSessionHeader, entries: 
   writeFileSync(file, lines.join("\n") + "\n", { flag: "a" });
 }
 
-/** 从会话文件恢复树（头 + entry 行；文件不存在/头损坏返回 null）。leaf = 最后一条 entry（Pi _buildIndex L959）。 */
+/** Restore the tree from the session file (header + entry lines; returns null if the file doesn't exist or the header is corrupted). leaf = last entry (Pi _buildIndex L959). */
 export function loadTree(file: string): { header: TreeSessionHeader; tree: TreeSession } | null {
   if (!existsSync(file)) {
     return null;
@@ -53,12 +53,12 @@ export function loadTree(file: string): { header: TreeSessionHeader; tree: TreeS
   try {
     header = JSON.parse(lines[0]) as TreeSessionHeader;
     if (typeof header?.systemPrompt !== "string" || header?.version !== 2) {
-      return null; // header 损坏（非 v2 会话文件或写了一半）→ 不可恢复
+      return null; // corrupted header (not a v2 session file, or half-written) → unrecoverable
     }
   } catch {
     return null;
   }
-  // 逐行容错，损坏行跳过，不让单行问题杀死整个会话
+  // Tolerate errors line by line: skip corrupted lines, don't let a single bad line kill the whole session
   const entries: Entry[] = [];
   for (const line of lines.slice(1)) {
     try {

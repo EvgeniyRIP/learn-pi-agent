@@ -1,18 +1,18 @@
 /**
- * 03 章核心：工具执行流水线（Tool Runtime）。
+ * Chapter 03 core: the tool execution pipeline (Tool Runtime).
  *
- * 一次工具调用从「找到就调用」（01/02 章）升级为五步流水线，全部锚定 Pi：
- *   lookup    → 查找工具（Pi L607；未找到 → 错误结果 L608-614）
- *   prepare   → 参数兼容层（Pi `prepareToolCallArguments` L586-598）
- *   validate  → schema 校验（Pi `validateToolArguments` L618）
- *   execute   → 执行 + onUpdate 增量回调（Pi L670-711 + L683-697）
- *   normalize → 结果规范化：details/usage/terminate/addedToolNames/isError（Pi `createToolResultMessage` L777-791）
+ * A tool call is upgraded from "find it and call it" (Chapters 01/02) to a five-step pipeline, all anchored to Pi:
+ *   lookup    → find the tool (Pi L607; not found → error result L608-614)
+ *   prepare   → argument compatibility layer (Pi `prepareToolCallArguments` L586-598)
+ *   validate  → schema validation (Pi `validateToolArguments` L618)
+ *   execute   → execution + onUpdate incremental callback (Pi L670-711 + L683-697)
+ *   normalize → result normalization: details/usage/terminate/addedToolNames/isError (Pi `createToolResultMessage` L777-791)
  *
- * 两个钩子（Pi 的边界设计，Philosophy 3）：
- *   beforeToolCall  → 执行前可 block（L619-647）
- *   afterToolCall   → 执行后字段级改写（L724-751）
+ * Two hooks (Pi's boundary design, Philosophy 3):
+ *   beforeToolCall  → can block before execution (L619-647)
+ *   afterToolCall   → field-level overrides after execution (L724-751)
  *
- * tool_execution_* 三类事件补全 Pi 的四类事件模型（L441-450/L767-775）。
+ * The three tool_execution_* events complete Pi's four-category event model (L441-450/L767-775).
  */
 import { validateToolArguments } from "../../00-minimal-llm-call/src/index.ts";
 import type {
@@ -25,20 +25,20 @@ import type {
   ToolResult,
 } from "../../00-minimal-llm-call/src/index.ts";
 
-/** 事件输出（同前章）。 */
+/** Event output (same as the previous chapter). */
 export type AgentEventSink = (event: AgentEvent) => Promise<void> | void;
 
-/** 一次工具执行的结果：规范化后的消息 + 是否建议停止。 */
+/** Result of one tool execution: the normalized message + whether stopping is suggested. */
 export interface ToolExecutionOutcome {
   message: Message;
-  /** 该结果是否建议本轮后停止（Pi `result.terminate`，types.ts L374）。 */
+  /** Whether this result suggests stopping after this turn (Pi `result.terminate`, types.ts L374). */
   terminate: boolean;
 }
 
 /**
- * 执行单个工具调用，走完五步流水线。
- * 对应 Pi `prepareToolCall`（L600-668）+ `executePreparedToolCall`（L670-711）
- * + `finalizeExecutedToolCall`（L713-758）+ `createToolResultMessage`（L777-791）的串行路径。
+ * Executes a single tool call through the whole five-step pipeline.
+ * Corresponds to the sequential path of Pi's `prepareToolCall` (L600-668) + `executePreparedToolCall` (L670-711)
+ * + `finalizeExecutedToolCall` (L713-758) + `createToolResultMessage` (L777-791).
  */
 export async function executeToolCall(
   context: AgentContext,
@@ -48,17 +48,17 @@ export async function executeToolCall(
   emit: AgentEventSink,
   signal?: AbortSignal,
 ): Promise<ToolExecutionOutcome> {
-  // tool_execution_start：Pi L445-450 在 prepare 之前发出，携带原始参数（未找到也有 start，保证 end 配对）
+  // tool_execution_start: Pi L445-450 emits it before prepare, carrying the raw arguments (start is emitted even when the tool is not found, so every end has a matching start)
   await emit({ type: "tool_execution_start", toolCallId: toolCall.id, toolName: toolCall.name, args: toolCall.arguments });
 
-  // 0. lookup：Pi L607
+  // 0. lookup: Pi L607
   const tool = context.tools?.find((t) => t.name === toolCall.name);
   if (!tool) {
-    // Pi L608-614：未找到 → 立即错误结果（错误是数据）
+    // Pi L608-614: not found → immediate error result (errors are data)
     return immediateOutcome(toolCall, `Tool ${toolCall.name} not found`, false, emit);
   }
 
-  // 1. prepare：参数兼容层（Pi L586-598）。转换失败也走错误结果，不中断循环。
+  // 1. prepare: argument compatibility layer (Pi L586-598). A conversion failure also produces an error result instead of interrupting the loop.
   let args: unknown = toolCall.arguments;
   if (tool.prepareArguments) {
     try {
@@ -68,24 +68,24 @@ export async function executeToolCall(
     }
   }
 
-  // 2. validate：schema 校验（Pi L618）。校验失败在 execute 之前被发现，不会把脏参数塞进工具。
+  // 2. validate: schema validation (Pi L618). Validation failures are caught before execute, so bad arguments never reach the tool.
   const validation = validateToolArguments(tool, args);
   if (!validation.ok) {
     return immediateOutcome(toolCall, `argument validation failed: ${validation.error}`, false, emit);
   }
 
-  // Pi L629-635：abort 后不再继续 prepare（Operation aborted 语义）
+  // Pi L629-635: after abort, prepare does not continue (Operation aborted semantics)
   if (signal?.aborted) {
     return immediateOutcome(toolCall, "Operation aborted", false, emit);
   }
 
-  // 3. beforeToolCall 钩子（Pi L619-647）：可 block（附 reason），block 时也可参与批终止判定
+  // 3. beforeToolCall hook (Pi L619-647): can block (with a reason), and a block can also take part in the batch termination decision
   if (config.beforeToolCall) {
     let before;
     try {
       before = await config.beforeToolCall({ assistantMessage, toolCall, args, context });
     } catch (error) {
-      // Pi L616-667：钩子抛错 → immediate 错误结果，不击穿批次
+      // Pi L616-667: hook throws → immediate error result, without breaking the batch
       return immediateOutcome(toolCall, `beforeToolCall hook threw: ${messageOf(error)}`, false, emit);
     }
     if (before?.block) {
@@ -93,43 +93,43 @@ export async function executeToolCall(
     }
   }
 
-  // Pi L648-654：beforeToolCall 之后再次检查 abort
+  // Pi L648-654: check abort again after beforeToolCall
   if (signal?.aborted) {
     return immediateOutcome(toolCall, "Operation aborted", false, emit);
   }
 
-  // 5. execute + onUpdate（Pi L670-711；partial 更新经 tool_execution_update 事件流出 L683-697）
+  // 5. execute + onUpdate (Pi L670-711; partial updates flow out via tool_execution_update events, L683-697)
   let result: ToolResult;
   let isError = false;
-  let acceptingUpdates = true;  // Pi L676/L684：execute settle 后忽略迟到的 onUpdate
+  let acceptingUpdates = true;  // Pi L676/L684: late onUpdate calls are ignored once execute settles
 
   try {
-    // Pi L679-682：signal 透传给工具 execute（长任务可自行中止）
+    // Pi L679-682: the signal is passed through to the tool's execute (long-running tasks can abort themselves)
     result = await tool.execute(args as never, (partial) => {
-      if (!acceptingUpdates) return;  // Pi L684：settle 后忽略
+      if (!acceptingUpdates) return;  // Pi L684: ignore after settle
       void emit({
         type: "tool_execution_update",
         toolCallId: toolCall.id,
         toolName: toolCall.name,
-        args: toolCall.arguments,  // Pi L691：原始参数（prepare 前的模型参数）
+        args: toolCall.arguments,  // Pi L691: raw arguments (the model's arguments before prepare)
         partialResult: partial,
       });
     }, signal);
   } catch (error) {
-    // Pi L701-707：异常 → 错误结果（延续）
+    // Pi L701-707: exception → error result (continued)
     result = { content: messageOf(error) };
     isError = true;
   } finally {
     acceptingUpdates = false;  // Pi L708-710
   }
 
-  // 6. afterToolCall 钩子（Pi L724-751）：字段级改写，不做深合并
+  // 6. afterToolCall hook (Pi L724-751): field-level overrides, no deep merge
   if (config.afterToolCall) {
     let after;
     try {
       after = await config.afterToolCall({ assistantMessage, toolCall, args, result, isError, context });
     } catch (error) {
-      // Pi L747-750：钩子抛错 → 错误结果，不击穿整个批次
+      // Pi L747-750: hook throws → error result, without breaking the whole batch
       result = { content: messageOf(error) };
       isError = true;
     }
@@ -147,12 +147,12 @@ export async function executeToolCall(
     }
   }
 
-  // 7. normalize（Pi L777-791）+ tool_execution_end（L767-775）+ 消息事件（L793-796）
+  // 7. normalize (Pi L777-791) + tool_execution_end (L767-775) + message events (L793-796)
   const message: Message = {
     role: "toolResult",
     toolCallId: toolCall.id,
     toolName: toolCall.name,
-    text: result.content ?? "",  // Pi L782-784：content ?? []，null 不进历史/provider
+    text: result.content ?? "",  // Pi L782-784: content ?? [], null never reaches the history/provider
     isError,
     ...(result.details !== undefined ? { details: result.details } : {}),
     ...(result.usage !== undefined ? { usage: result.usage } : {}),
@@ -165,7 +165,7 @@ export async function executeToolCall(
   return { message, terminate: result.terminate === true };
 }
 
-/** 未找到工具 / prepare / validate 失败：错误结果 + 事件（Pi L608-614 路径；end 与消息事件必发）。 */
+/** Tool not found / prepare / validate failure: error result + events (Pi L608-614 path; end and message events are always emitted). */
 async function immediateOutcome(
   toolCall: ToolCall,
   text: string,

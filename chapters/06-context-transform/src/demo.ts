@@ -1,9 +1,9 @@
 /**
- * 真实 API 演示：Context Transformation——canonical context 与 LLM view 的投影关系（核心）。
- * 旧历史保留在 canonical context 中；transformContext 只把当前任务需要的消息投影给 LLM。
- * 不依赖模型恰好产生第 2 个回合：无论模型走工具还是直接作答，投影关系都会稳定展示。
- * 前置条件：可用的 LLM API 凭据；模型经环境变量 CLAUDE_MODEL 指定。
- * 运行：npm run demo
+ * Real API demo: Context Transformation - the projection relationship between the canonical context and the LLM view (the core idea).
+ * Old history stays in the canonical context; transformContext projects only the messages the current task needs to the LLM.
+ * It doesn't rely on the model happening to produce a 2nd turn: whether the model uses a tool or answers directly, the projection is shown reliably.
+ * Prerequisites: usable LLM API credentials; the model is set via the CLAUDE_MODEL environment variable.
+ * Run: npm run demo
  */
 import { AnthropicLlmAdapter, createCalculatorTool } from "../../00-minimal-llm-call/src/index.ts";
 import type { AgentLoopConfig, AssistantMessage, Message } from "../../00-minimal-llm-call/src/index.ts";
@@ -15,7 +15,7 @@ async function main(): Promise<void> {
     throw new Error("Set the CLAUDE_MODEL environment variable to choose a model");
   }
 
-  // canonical 历史：一段与当前任务无关的旧对话（保留在 Runtime，不进入本次 LLM view）
+  // Canonical history: an old conversation unrelated to the current task (kept in the Runtime, not included in this LLM view)
   const oldReply: AssistantMessage = { role: "assistant", text: "Yesterday was sunny, 24 degrees.", stopReason: "end_turn" };
   const oldHistory: Message[] = [
     { role: "user", text: "What was the weather like yesterday?" },
@@ -24,10 +24,10 @@ async function main(): Promise<void> {
 
   const config: AgentLoopConfig = {
     model,
-    // 核心：输入是完整 canonical；view 从最后一条 user 消息开始投影给 LLM。
-    // 协议约束：toolResult 之前必须有对应的 assistant tool_use 块，否则真实端点 400——
-    // 所以不能简单 slice(-N)，从「最后一条 user」起截取是协议安全的窗口。
-    // 返回值只作为本次 LLM 请求的 messages，不自动写回 canonical
+    // Core idea: the input is the full canonical context; the view projected to the LLM starts from the last user message.
+    // Protocol constraint: a toolResult must be preceded by the corresponding assistant tool_use block, otherwise real endpoints return 400 -
+    // so a simple slice(-N) won't do; cutting from "the last user message" onward is a protocol-safe window.
+    // The return value is used only as the messages for this LLM request; it is not automatically written back to canonical
     transformContext: async (messages) => {
       let lastUserIdx = -1;
       for (let i = messages.length - 1; i >= 0; i--) {
@@ -40,12 +40,12 @@ async function main(): Promise<void> {
       console.log(`[transformContext] canonical=${messages.length} messages → llmView=${view.length} messages`);
       return view;
     },
-    // getApiKey：每次 LLM 调用前解析（OAuth 过期场景）；本 demo 用环境凭据，返回 undefined
+    // getApiKey: resolved before every LLM call (for OAuth expiry scenarios); this demo uses environment credentials and returns undefined
     getApiKey: () => {
       console.log("[getApiKey] resolved before each call (this demo returns undefined and uses environment credentials)");
       return undefined;
     },
-    // shouldStopAfterTurn：展示回合后检查点；本 demo 不依赖它叫停（模型路径不定），仅记录调用
+    // shouldStopAfterTurn: shows the post-turn checkpoint; this demo doesn't rely on it to stop (the model's path is unpredictable) and only records calls
     shouldStopAfterTurn: async () => {
       console.log("[shouldStopAfterTurn] post-turn check → do not stop");
       return false;

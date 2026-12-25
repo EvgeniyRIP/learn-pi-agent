@@ -1,12 +1,12 @@
 /**
- * learn-pi-agent 文档站配置（VitePress）。
- * SEO 要点：稳定 URL、唯一描述、OG 标签、JSON-LD、sitemap、章节地图侧栏。
+ * learn-pi-agent documentation site config (VitePress).
+ * SEO essentials: stable URLs, unique descriptions, OG tags, JSON-LD, sitemap, chapter-map sidebar.
  *
- * 发布：GitHub Actions 构建并部署到 GitHub Pages。
+ * Publishing: GitHub Actions builds the site and deploys it to GitHub Pages.
  */
 import { defineConfig } from "vitepress";
 
-/** GitHub Pages 项目站路径（仓库名 learn-pi-agent；发布到自定义域名或改部署方式时调整）。 */
+/** GitHub Pages project-site path (repo name learn-pi-agent; adjust when moving to a custom domain or changing the deployment). */
 const BASE = "/learn-pi-agent/";
 
 export default defineConfig({
@@ -85,12 +85,12 @@ export default defineConfig({
     },
   },
   markdown: {
-    // 代码块背景在两个主题下都是深色（--vp-code-block-bg），
-    // 若用默认双主题 Shiki，light 模式下会套用浅色 token（深字-on-深底，不可读）。
+    // Code blocks have a dark background in both themes (--vp-code-block-bg).
+    // With the default dual-theme Shiki, light mode would apply light-theme tokens (dark text on a dark background, unreadable).
     theme: "github-dark",
   },
   sitemap: {
-    // GitHub Pages 实际地址（部署方式变化时同步调整）
+    // Actual GitHub Pages URL (update it if the deployment changes)
     hostname: "https://yiz-hhh.github.io/learn-pi-agent/",
   },
   head: [

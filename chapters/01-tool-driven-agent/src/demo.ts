@@ -1,7 +1,7 @@
 /**
- * 真实 API 演示：Tool Calling 闭环（00 基座 + 01 循环）。
- * 前置条件：可用的 LLM API 凭据；模型经环境变量 CLAUDE_MODEL 指定。
- * 运行：npm run demo
+ * Real API demo: the closed Tool Calling loop (Chapter 00 foundation + Chapter 01 loop).
+ * Prerequisites: working LLM API credentials; the model is specified via the CLAUDE_MODEL environment variable.
+ * Run: npm run demo
  */
 import { AnthropicLlmAdapter, createDemoTools } from "../../00-minimal-llm-call/src/index.ts";
 import { agentLoop } from "./agent-loop.ts";

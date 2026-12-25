@@ -1,35 +1,35 @@
 /**
- * 07 章基线（快照，runtime 不变）：06 章增量 Context Transformation + runAgentLoopContinue。
+ * Chapter 07 baseline (snapshot, runtime unchanged): Chapter 06 increment Context Transformation + runAgentLoopContinue.
  *
- * 08 章不修改本文件：Session Compaction 不在 loop 内实现。
- * 层次（08 章起生效）：
- *   Session Tree → buildSessionContext（08 章重建投影）→ canonical state.messages
- *   → transformContext（06 章钩子，extension 注入接缝）→ call-time messages
- * loop 只消费 canonical state，对 compaction 零感知（Pi：compaction 在
- * AgentSession/SessionManager 层，低层 loop 只有通用 transformContext 选项）。
+ * Chapter 08 does not modify this file: Session Compaction is not implemented inside the loop.
+ * Layers (in effect from Chapter 08):
+ *   Session Tree → buildSessionContext (Chapter 08 rebuilt projection) → canonical state.messages
+ *   → transformContext (Chapter 06 hook, extension injection seam) → call-time messages
+ * The loop only consumes canonical state and is completely unaware of compaction (Pi: compaction lives in the
+ * AgentSession/SessionManager layer; the low-level loop only has the generic transformContext option).
  *
- * 相对 05 章的变化（全部锚定 Pi）：
- * - `transformContext`（L289-292）：LLM 调用前，AgentMessage[] → AgentMessage[]（上下文变换）
- * - `getApiKey`（L304-306）：每次 LLM 调用前动态解析 API key（OAuth 过期场景）
- * - `prepareNextTurn`（L232-245）：turn_end 后替换下一轮的 context/model
- * - `shouldStopAfterTurn`（L247-257）：turn_end 后优雅停止（工具结果已正常落盘）
+ * Changes relative to Chapter 05 (all anchored to Pi):
+ * - `transformContext` (L289-292): before the LLM call, AgentMessage[] → AgentMessage[] (context transformation)
+ * - `getApiKey` (L304-306): resolve the API key dynamically before every LLM call (OAuth expiry scenario)
+ * - `prepareNextTurn` (L232-245): after turn_end, replace the context/model for the next turn
+ * - `shouldStopAfterTurn` (L247-257): graceful stop after turn_end (tool results already persisted normally)
  *
- * 一轮的时间线（钩子位置）：
- *   turn_start → [steering 注入] → transformContext → convertToLlm → getApiKey → LLM
- *   → 工具执行 → turn_end → prepareNextTurn → shouldStopAfterTurn → [轮末重取 steering]
+ * Timeline of one turn (hook positions):
+ *   turn_start → [steering injection] → transformContext → convertToLlm → getApiKey → LLM
+ *   → tool execution → turn_end → prepareNextTurn → shouldStopAfterTurn → [re-fetch steering at end of turn]
  *
- * Context as a Hook：上下文变换不在循环内置，而是 AgentMessage 层的钩子。
- * 注意（08 章修正）：compaction 不经过这条接缝（Pi sdk.ts L362-366 只接 extension
- * emitContext）；Pi coding-agent 的 compaction 不使用 shouldStopAfterTurn。
+ * Context as a Hook: context transformation is not built into the loop; it is a hook at the AgentMessage layer.
+ * Note (Chapter 08 correction): compaction does not go through this seam (Pi sdk.ts L362-366 only wires extension
+ * emitContext); Pi coding-agent's compaction does not use shouldStopAfterTurn.
  */
 import { EventStream, type LLMAdapter } from "../../00-minimal-llm-call/src/index.ts";
 import type { AgentContext, AgentEvent, AgentLoopConfig, AssistantMessage, AssistantMessageEvent, Message, ToolCall } from "../../00-minimal-llm-call/src/index.ts";
 import { emitToolResultMessage, executeAndFinalize, prepareToolCall, type FinalizedToolOutcome, type ToolResultMessage } from "./tool-runtime.ts";
 
-/** 事件输出（同前章）。 */
+/** Event output (same as previous chapter). */
 export type AgentEventSink = (event: AgentEvent) => Promise<void> | void;
 
-/** 顶层入口：EventStream 封装（同前章）。 */
+/** Top-level entry: EventStream wrapper (same as previous chapter). */
 export function agentLoop(
   prompts: Message[],
   context: AgentContext,
@@ -48,13 +48,13 @@ export function agentLoop(
     })
     .catch((error: unknown) => {
       console.error("agent run failed:", error instanceof Error ? error.message : String(error));
-      stream.push({ type: "agent_end", messages: [] });  // 发 agent_end，消费者可区分崩溃与空结果
+      stream.push({ type: "agent_end", messages: [] });  // emit agent_end so consumers can tell a crash from an empty result
     });
 
   return stream;
 }
 
-/** 启动一次 agent run（同前章）。 */
+/** Start one agent run (same as previous chapter). */
 export async function runAgentLoop(
   prompts: Message[],
   context: AgentContext,
@@ -63,7 +63,7 @@ export async function runAgentLoop(
   emit: AgentEventSink,
   signal?: AbortSignal,
 ): Promise<Message[]> {
-  // 空 prompts 守卫——继续请用 runAgentLoopContinue（Pi L120-143），空数组会让 LLM 无提示续写或 400
+  // Empty prompts guard -- to continue, use runAgentLoopContinue (Pi L120-143); an empty array would make the LLM continue without a prompt or return 400
   if (prompts.length === 0) {
     throw new Error("prompts must not be empty: use runAgentLoopContinue to continue an existing session");
   }
@@ -84,7 +84,7 @@ export async function runAgentLoop(
   return newMessages;
 }
 
-/** 继续入口（Pi `runAgentLoopContinue` L120-143）：不注入新消息，从当前 context 继续。 */
+/** Continue entry (Pi `runAgentLoopContinue` L120-143): injects no new messages, continues from the current context. */
 export async function runAgentLoopContinue(
   context: AgentContext,
   config: AgentLoopConfig,
@@ -99,7 +99,7 @@ export async function runAgentLoopContinue(
     throw new Error("Cannot continue from message role: assistant");
   }
 
-  // Pi L135-136：newMessages 从空开始（不重复已有消息）；context 原样使用
+  // Pi L135-136: newMessages starts empty (existing messages are not duplicated); context is used as-is
   const newMessages: Message[] = [];
   const currentContext: AgentContext = { ...context, messages: [...context.messages] };
 
@@ -110,7 +110,7 @@ export async function runAgentLoopContinue(
   return newMessages;
 }
 
-/** 主循环：双层结构（05 章）+ 四个新钩子。 */
+/** Main loop: two-level structure (Chapter 05) + four new hooks. */
 async function runLoop(
   context: AgentContext,
   newMessages: Message[],
@@ -123,7 +123,7 @@ async function runLoop(
   let currentConfig = config;
   let pendingMessages: Message[] = (await currentConfig.getSteeringMessages?.()) || [];
 
-  let firstTurn = true;  // Pi L175-179：首轮 turn_start 由 runAgentLoop 发出
+  let firstTurn = true;  // Pi L175-179: the first turn's turn_start is emitted by runAgentLoop
   while (true) {
     let hasMoreToolCalls = true;
 
@@ -160,20 +160,20 @@ async function runLoop(
       if (toolCalls.length > 0) {
         if (assistantMessage.stopReason === "length") {
           for (const toolCall of toolCalls) {
-            // Pi L386-403：截断结果事件齐全（tool_execution_start/end + 消息事件，浅拷贝）
+            // Pi L386-403: truncated result events are complete (tool_execution_start/end + message events, shallow copy)
             toolResults.push(await truncatedToolResult(toolCall, emit));
           }
-          // Pi L216：截断批 terminate=false → 继续循环，模型基于错误结果重发完整参数
+          // Pi L216: truncated batch terminate=false → keep looping; the model resends the full arguments based on the error result
           hasMoreToolCalls = true;
         } else {
           const executed = await executeToolCalls(currentContext, assistantMessage, toolCalls, currentConfig, emit, signal);
           for (const result of executed) {
-            toolResults.push(result.message);  // Pi L216-221：工具结果进入 toolResults（统一写入 + turn_end 携带）
+            toolResults.push(result.message);  // Pi L216-221: tool results go into toolResults (unified write + carried by turn_end)
           }
           hasMoreToolCalls = !shouldTerminateToolBatch(executed);
         }
       }
-      // 统一写入历史（Pi L218-221）：正常执行与截断保护的结果都进 context/newMessages
+      // Unified history write (Pi L218-221): results from both normal execution and truncation protection go into context/newMessages
       for (const result of toolResults) {
         currentContext.messages.push(result);
         newMessages.push(result);
@@ -181,7 +181,7 @@ async function runLoop(
 
       await emit({ type: "turn_end", message: assistantMessage, toolResults });
 
-      // prepareNextTurn（Pi L232-245）：turn_end 后替换下一轮的 context/model
+      // prepareNextTurn (Pi L232-245): after turn_end, replace the context/model for the next turn
       const turnContext = { message: assistantMessage, toolResults, context: currentContext, newMessages };
       const nextTurn = await currentConfig.prepareNextTurn?.(turnContext);
       if (nextTurn) {
@@ -191,8 +191,8 @@ async function runLoop(
         }
       }
 
-      // shouldStopAfterTurn（Pi L247-257）：优雅停止，当前回合已正常结束。
-      // 用 prepareNextTurn 替换后的 context（不能拿替换前的旧引用做停止判定）
+      // shouldStopAfterTurn (Pi L247-257): graceful stop; the current turn has already ended normally.
+      // Use the context after prepareNextTurn's replacement (the old pre-replacement reference must not be used for the stop decision)
       if (await currentConfig.shouldStopAfterTurn?.({ ...turnContext, context: currentContext })) {
         await emit({ type: "agent_end", messages: newMessages });
         return;
@@ -213,7 +213,7 @@ async function runLoop(
   await emit({ type: "agent_end", messages: newMessages });
 }
 
-/** 流式 assistant 响应：transformContext + getApiKey 在此生效（Pi L281-372 的 L289-306 区间）。 */
+/** Streaming assistant response: transformContext + getApiKey take effect here (the L289-306 range of Pi L281-372). */
 async function streamAssistantResponse(
   context: AgentContext,
   config: AgentLoopConfig,
@@ -221,13 +221,13 @@ async function streamAssistantResponse(
   emit: AgentEventSink,
   signal?: AbortSignal,
 ): Promise<AssistantMessage> {
-  // transformContext（Pi L289-292）：AgentMessage[] → AgentMessage[]，发生在 convertToLlm 之前
+  // transformContext (Pi L289-292): AgentMessage[] → AgentMessage[], happens before convertToLlm
   let messages = context.messages;
   if (config.transformContext) {
     messages = await config.transformContext(messages, signal);
   }
 
-  // getApiKey（Pi L304-306）：每次调用前动态解析
+  // getApiKey (Pi L304-306): resolved dynamically before every call
   const resolvedApiKey = config.getApiKey ? await config.getApiKey() : undefined;
 
   let partialMessage: AssistantMessage | null = null;
@@ -278,7 +278,7 @@ async function streamAssistantResponse(
   throw new Error("LLM stream did not end with a done event");
 }
 
-/** 工具批次执行：分流（同 04/05 章，Pi L411-426）。 */
+/** Tool batch execution: dispatch (same as Chapters 04/05, Pi L411-426). */
 async function executeToolCalls(
   context: AgentContext,
   assistantMessage: AssistantMessage,
@@ -296,7 +296,7 @@ async function executeToolCalls(
   return executeToolCallsParallel(context, assistantMessage, toolCalls, config, emit, signal);
 }
 
-/** 串行路径（同前章，Pi L433-487）。 */
+/** Sequential path (same as previous chapter, Pi L433-487). */
 async function executeToolCallsSequential(
   context: AgentContext,
   assistantMessage: AssistantMessage,
@@ -309,7 +309,7 @@ async function executeToolCallsSequential(
   for (const toolCall of toolCalls) {
     const prepared = await prepareToolCall(context, assistantMessage, toolCall, config, emit, signal);
     if (prepared.kind === "immediate") {
-      // Pi 串行 L472-474：end 已由 immediate 发，消息事件随执行顺序立即发
+      // Pi sequential L472-474: end was already emitted by immediate; message events are emitted immediately in execution order
       await emit({ type: "message_start", message: { ...prepared.message } });
       await emit({ type: "message_end", message: { ...prepared.message } });
       results.push({ message: prepared.message, terminate: prepared.terminate });
@@ -317,7 +317,7 @@ async function executeToolCallsSequential(
       const finalized = await executeAndFinalize(prepared, config, emit, context, assistantMessage, signal);
       results.push(await emitToolResultMessage(finalized, emit));
     }
-    // Pi L478-480：abort 后 break，不再执行剩余工具
+    // Pi L478-480: break after abort, remaining tools are not executed
     if (signal?.aborted) {
       break;
     }
@@ -325,7 +325,7 @@ async function executeToolCallsSequential(
   return results;
 }
 
-/** 并行路径（同前章，Pi L489-554）。 */
+/** Parallel path (same as previous chapter, Pi L489-554). */
 async function executeToolCallsParallel(
   context: AgentContext,
   assistantMessage: AssistantMessage,
@@ -342,7 +342,7 @@ async function executeToolCallsParallel(
     } else {
       entries.push(() => executeAndFinalize(prepared, config, emit, context, assistantMessage, signal));
     }
-    // Pi L516-518/L535-537：abort 后 break，不再 prepare 剩余工具
+    // Pi L516-518/L535-537: break after abort, remaining tools are not prepared
     if (signal?.aborted) {
       break;
     }
@@ -356,7 +356,7 @@ async function executeToolCallsParallel(
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i];
     if (typeof entry !== "function") {
-      // immediate：消息事件按源序在收尾统一发（Pi L543-548，与正常结果同序）
+      // immediate: message events are emitted together at the end in source order (Pi L543-548, same order as normal results)
       await emit({ type: "message_start", message: { ...entry.message } });
       await emit({ type: "message_end", message: { ...entry.message } });
       results.push({ message: entry.message, terminate: entry.terminate });
@@ -367,14 +367,14 @@ async function executeToolCallsParallel(
   return results;
 }
 
-/** 批终止判定（同前章，Pi L582-584）。 */
+/** Batch termination check (same as previous chapter, Pi L582-584). */
 function shouldTerminateToolBatch(results: ToolResultMessage[]): boolean {
   return results.length > 0 && results.every((r) => r.terminate === true);
 }
 
-/** 截断保护的错误结果（同前章）。 */
+/** Error result for truncation protection (same as previous chapter). */
 async function truncatedToolResult(toolCall: ToolCall, emit: AgentEventSink): Promise<Message> {
-  // Pi L387-392：tool_execution_start 携带原始参数
+  // Pi L387-392: tool_execution_start carries the original arguments
   await emit({ type: "tool_execution_start", toolCallId: toolCall.id, toolName: toolCall.name, args: toolCall.arguments });
   const message: Message = {
     role: "toolResult",
@@ -383,7 +383,7 @@ async function truncatedToolResult(toolCall: ToolCall, emit: AgentEventSink): Pr
     text: `Tool call "${toolCall.name}" was not executed: the response hit the output token limit, so its arguments may be truncated. Re-issue the tool call with complete arguments.`,
     isError: true,
   };
-  // Pi L400-403：tool_execution_end + 消息事件（浅拷贝，消费者改动不污染内部历史）
+  // Pi L400-403: tool_execution_end + message events (shallow copy, so consumer changes do not pollute internal history)
   await emit({ type: "tool_execution_end", toolCallId: toolCall.id, toolName: toolCall.name, result: { content: message.text ?? "" }, isError: true });
   await emit({ type: "message_start", message: { ...message } });
   await emit({ type: "message_end", message: { ...message } });

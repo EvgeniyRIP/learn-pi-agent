@@ -1,8 +1,8 @@
 /**
- * 12 章测试：五个产品工具的独立用例（离线，临时目录 + 受控命令）。
+ * Chapter 12 tests: standalone cases for the five product tools (offline, temp directory + controlled commands).
  *
- * 错误语义：工具失败一律抛错，由 01 章流水线转错误 toolResult（本文件直接断言 rejects）。
- * 每个工具对应 Pi 蓝本，锚点标注在各文件头注释。
+ * Error semantics: a failing tool always throws, and the Chapter 01 pipeline turns it into an error toolResult (this file asserts rejects directly).
+ * Each tool corresponds to a Pi blueprint; the anchors are noted in each file's header comment.
  */
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,7 +14,7 @@ import { createGrepTool } from "../src/tools/grep.ts";
 import { createReadFileTool } from "../src/tools/read.ts";
 import { createWriteFileTool } from "../src/tools/write.ts";
 
-/** 每个用例独立的临时目录（项目根，即工具 cwd）。 */
+/** A separate temp directory per test case (project root, i.e. the tools' cwd). */
 function tempProject(): string {
   const dir = mkdtempSync(join(tmpdir(), "lpia-ch12-tools-"));
   projectDirs.push(dir);
@@ -26,13 +26,13 @@ afterAll(() => {
   for (const dir of projectDirs) rmSync(dir, { recursive: true, force: true });
 });
 
-describe("read_file（Pi harness/tools/read.ts）", () => {
+describe("read_file (Pi harness/tools/read.ts)", () => {
   it("reads file content, offset/limit slice by lines", async () => {
     const cwd = tempProject();
     writeFileSync(join(cwd, "a.txt"), "line1\nline2\nline3\n", "utf8");
     const tool = createReadFileTool(cwd);
 
-    // 尾随换行与 Pi 一致（split/join 保留文件原样；Pi read.ts L97-98 同语义）
+    // Trailing newline matches Pi (split/join keeps the file as is; same semantics as Pi read.ts L97-98)
     const full = await tool.execute({ path: "a.txt" });
     expect(full.content).toBe("line1\nline2\nline3\n");
 
@@ -40,7 +40,7 @@ describe("read_file（Pi harness/tools/read.ts）", () => {
     expect(sliced.content).toContain("line2");
     expect(sliced.content).toContain("offset=3");
 
-    // limit 未到末尾时提示续读
+    // When limit does not reach the end, a continue-reading hint is shown
     const partial = await tool.execute({ path: "a.txt", limit: 2 });
     expect(partial.content).toContain("offset=3");
   });
@@ -65,7 +65,7 @@ describe("read_file（Pi harness/tools/read.ts）", () => {
 
     const result = await tool.execute({ path: "big.txt" });
     expect(result.content).toContain("Use offset=501 to continue");
-    // 文件 600 行 + 尾换行 = 601 行（split 语义与 Pi 一致）
+    // 600-line file + trailing newline = 601 lines (split semantics match Pi)
     expect(result.details).toMatchObject({ truncation: { truncated: true, totalLines: 601 } });
   });
 
@@ -81,7 +81,7 @@ describe("read_file（Pi harness/tools/read.ts）", () => {
   });
 });
 
-describe("write_file（Pi harness/tools/write.ts）", () => {
+describe("write_file (Pi harness/tools/write.ts)", () => {
   it("write file → read back matches (parent directories created automatically)", async () => {
     const cwd = tempProject();
     const tool = createWriteFileTool(cwd);
@@ -105,7 +105,7 @@ describe("write_file（Pi harness/tools/write.ts）", () => {
   });
 });
 
-describe("edit（Pi harness/tools/edit.ts）", () => {
+describe("edit (Pi harness/tools/edit.ts)", () => {
   it("targeted string replacement → correct content, details include a line-level diff", async () => {
     const cwd = tempProject();
     writeFileSync(join(cwd, "calc.ts"), "export function add(a: number, b: number): number {\n  return a - b; // bug\n}\n", "utf8");
@@ -182,7 +182,7 @@ describe("grep (Pi coding-agent/src/core/tools/grep.ts, exists only in the produ
     expect(result.content).toContain("a.ts:2: export function add");
     expect(result.content).not.toContain("node_modules");
 
-    // 行号与内容随匹配行逐行给出（函数体行用另一个 pattern 命中）
+    // Line numbers and content are emitted line by line for each matching line (the function body line is hit by another pattern)
     const body = await tool.execute({ pattern: "return a \\+ b", path: "src" });
     expect(body.content).toContain("a.ts:3:   return a + b;");
   });
@@ -227,7 +227,7 @@ describe("grep (Pi coding-agent/src/core/tools/grep.ts, exists only in the produ
   });
 });
 
-describe("bash（Pi harness/tools/bash.ts + coding-agent core/tools/bash.ts）", () => {
+describe("bash (Pi harness/tools/bash.ts + coding-agent core/tools/bash.ts)", () => {
   it("runs a command and returns output (stdout and stderr merged)", async () => {
     const cwd = tempProject();
     const tool = createBashTool(cwd);
@@ -254,8 +254,8 @@ describe("bash（Pi harness/tools/bash.ts + coding-agent core/tools/bash.ts）",
     const tool = createBashTool(tempProject());
     const controller = new AbortController();
     const run = tool.execute({ command: "sleep 30" }, undefined, controller.signal);
-    // 等 shell 真正启动后再 abort（sleep 30 提供数量级余量，不依赖精确 timing）；
-    // 运行中 abort → close 路径「命令被中止」；abort 落在 spawn 窗口 → error 路径同样拒绝
+    // Abort only after the shell has actually started (sleep 30 gives an order-of-magnitude margin, no reliance on precise timing);
+    // abort while running → close path "command aborted"; abort landing in the spawn window → error path rejects the same way
     await new Promise((resolve) => setTimeout(resolve, 100));
     controller.abort();
     await expect(run).rejects.toThrow(/aborted/);
@@ -270,8 +270,8 @@ describe("bash（Pi harness/tools/bash.ts + coding-agent core/tools/bash.ts）",
   });
 
   it("the tool itself has no guard: dangerous-command allowlist checks are not in the tool (boundary integrity E)", async () => {
-    // 教学点：权限策略在扩展（permission-gate），不在工具或 loop。
-    // 工具对任意命令一视同仁（执行与策略分离），拦截由 beforeToolCall 钩子完成（见 e2e.test.ts）。
+    // Teaching point: the permission policy lives in an extension (permission-gate), not in the tool or the loop.
+    // The tool treats every command the same (execution separated from policy); interception is done by the beforeToolCall hook (see e2e.test.ts).
     const tool = createBashTool(tempProject());
     const result = await tool.execute({ command: "echo the tool only executes" });
     expect(result.content).toContain("the tool only executes");

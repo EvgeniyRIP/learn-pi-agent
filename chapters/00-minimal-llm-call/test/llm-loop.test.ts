@@ -1,6 +1,6 @@
 /**
- * 00 章测试：LLM 边界转换（convertToLlm）与 EventStream 生产-消费解耦。
- * 基座层的测试不依赖真实 API（离线）；真实端点验证见 demo.ts。
+ * Chapter 00 tests: the LLM boundary conversion (convertToLlm) and EventStream producer-consumer decoupling.
+ * Foundation-layer tests do not depend on the real API (offline); see demo.ts for verification against a real endpoint.
  */
 import { describe, expect, it } from "vitest";
 import { convertToLlm } from "../src/llm.ts";
@@ -99,7 +99,7 @@ describe("EventStream (producer/consumer decoupling, pi-ai event-stream.ts)", ()
     const stream = new EventStream<{ type: string; messages?: Message[] }, Message[]>(endWhen, extract);
     stream.push({ type: "end", messages: [{ role: "user", text: "x" }] });
     expect(await stream.result()).toEqual([{ role: "user", text: "x" }]);
-    stream.push({ type: "end", messages: [] }); // done 后 push 无效
+    stream.push({ type: "end", messages: [] }); // push after done has no effect
     const types: string[] = [];
     for await (const event of stream) {
       types.push(event.type);

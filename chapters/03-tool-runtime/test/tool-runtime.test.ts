@@ -1,7 +1,7 @@
 /**
- * 03 章测试：Tool Runtime——流水线（prepare/validate/execute/normalize）、
- * 钩子（beforeToolCall/afterToolCall）、tool_execution_* 事件、批终止语义。
- * 流式 mock LLM 驱动（离线）。
+ * Chapter 03 tests: Tool Runtime - the pipeline (prepare/validate/execute/normalize),
+ * hooks (beforeToolCall/afterToolCall), tool_execution_* events, and batch termination semantics.
+ * Driven by a streaming mock LLM (offline).
  */
 import { describe, expect, it } from "vitest";
 import { agentLoop, runAgentLoop } from "../src/agent-loop.ts";
@@ -17,7 +17,7 @@ import type {
 } from "../../00-minimal-llm-call/src/index.ts";
 import { createCalculatorTool, createEchoTool } from "../../00-minimal-llm-call/src/index.ts";
 
-/** 流式 mock LLM：按脚本步骤逐轮返回事件序列。 */
+/** Streaming mock LLM: returns event sequences turn by turn following scripted steps. */
 class ScriptedLlm implements LLMAdapter {
   private steps: (AssistantMessageEvent[])[];
   private next = 0;
@@ -28,7 +28,7 @@ class ScriptedLlm implements LLMAdapter {
   }
 
   async *complete(input: LLMRequest): AsyncIterable<AssistantMessageEvent> {
-    // 快照请求时刻的 messages（循环会 push 进同一数组引用），供断言「后续 LLM 请求未被污染」使用
+    // Snapshot the messages at request time (the loop pushes into the same array reference), used to assert that "subsequent LLM requests are not polluted"
     this.inputs.push({ ...input, messages: [...input.messages] });
     const events = this.steps[Math.min(this.next, this.steps.length - 1)];
     this.next++;
@@ -47,7 +47,7 @@ function textStream(text: string, stopReason: AssistantMessage["stopReason"] = "
   ];
 }
 
-/** 工具调用流：支持任意数量工具调用（一次模型回复可带多个 toolCall）。 */
+/** Tool call stream: supports any number of tool calls (a single model reply can carry multiple toolCalls). */
 function toolStream(calls: { id: string; name: string; args: Record<string, unknown> }[]): AssistantMessageEvent[] {
   const partial: AssistantMessage = {
     role: "assistant",
@@ -102,7 +102,7 @@ describe("Tool Runtime (Chapter 03)", () => {
     const result = messages.find((m) => m.role === "toolResult");
     expect(result).toMatchObject({ isError: true, toolName: "calculator" });
     expect(result?.text).toContain("argument validation failed");
-    expect(llm.callCount).toBe(2); // 错误结果回传后模型继续
+    expect(llm.callCount).toBe(2); // the model continues after the error result is sent back
   });
 
   it("validation guard: missing required argument → error result", async () => {
@@ -163,7 +163,7 @@ describe("Tool Runtime (Chapter 03)", () => {
     const types = recorder.toolEvents.map((e) => e.type);
     expect(types).toContain("tool_execution_start");
     expect(types).toContain("tool_execution_end");
-    expect(types).not.toContain("tool_execution_update"); // echo 不调 onUpdate
+    expect(types).not.toContain("tool_execution_update"); // echo does not call onUpdate
   });
 
   it("onUpdate: partial update during tool execution → tool_execution_update event", async () => {
@@ -221,7 +221,7 @@ describe("Tool Runtime (Chapter 03)", () => {
     const lenient: Tool<{ text: string }> = {
       name: "echo2",
       description: "Accepts { input } or { text }",
-      // parameters 描述转换后的形状：校验发生在 prepare 之后（Pi L617-618）
+      // parameters describes the converted shape: validation happens after prepare (Pi L617-618)
       parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
       prepareArguments: (args) => {
         const record = args as Record<string, unknown>;
@@ -247,14 +247,14 @@ describe("Tool Runtime (Chapter 03)", () => {
       },
     };
 
-    // 场景 A：两个工具都 terminate → 循环停止（不再调用 LLM）
+    // Scenario A: both tools terminate → the loop stops (the LLM is not called again)
     const allStop = new ScriptedLlm([toolStream([{ id: "c1", name: "stop", args: {} }, { id: "c2", name: "stop", args: {} }])]);
     const recorderA = new EventRecorder();
     await runAgentLoop([{ role: "user", text: "hi" }], baseContext([stopping]), { model: "m" }, allStop, recorderA.sink);
     expect(allStop.callCount).toBe(1);
     expect(recorderA.types.at(-1)).toBe("agent_end");
 
-    // 场景 B：一个 terminate、一个不 terminate → 继续循环
+    // Scenario B: one terminates and one does not → the loop continues
     const partialStop = new ScriptedLlm([
       toolStream([{ id: "c1", name: "stop", args: {} }, { id: "c2", name: "echo", args: { text: "hi" } }]),
       textStream("Done after continuing"),
@@ -301,16 +301,16 @@ describe("Tool Runtime (Chapter 03)", () => {
       recorder.sink,
     );
 
-    expect(executed).toBe(0); // 钩子抛错发生在 execute 之前
+    expect(executed).toBe(0); // the hook throws before execute
     expect(messages.find((m) => m.role === "toolResult")).toMatchObject({
       isError: true,
       text: "beforeToolCall hook threw: hook blew up",
     });
     const starts = recorder.toolEvents.filter((e) => e.type === "tool_execution_start");
     const ends = recorder.toolEvents.filter((e) => e.type === "tool_execution_end");
-    expect(starts).toHaveLength(1); // start/end 配对不受钩子错误影响
+    expect(starts).toHaveLength(1); // start/end pairing is not affected by the hook error
     expect(ends).toHaveLength(1);
-    expect(llm.callCount).toBe(2); // 错误不击穿循环，下一轮继续
+    expect(llm.callCount).toBe(2); // the error does not break the loop, the next turn proceeds
     expect(recorder.types.at(-1)).toBe("agent_end");
   });
 
@@ -344,18 +344,18 @@ describe("Tool Runtime (Chapter 03)", () => {
       recorder.sink,
     );
 
-    expect(executed).toBe(2); // 两个工具都已实际执行
+    expect(executed).toBe(2); // both tools were actually executed
     const results = messages.filter((m) => m.role === "toolResult");
     expect(results).toHaveLength(2);
     for (const r of results) {
-      expect(r).toMatchObject({ isError: true, text: "override blew up" }); // 原成功结果不得进 history
+      expect(r).toMatchObject({ isError: true, text: "override blew up" }); // the original successful result must not enter history
     }
     const ends = recorder.toolEvents.filter((e) => e.type === "tool_execution_end");
     expect(ends).toHaveLength(2);
     if (ends[0]?.type === "tool_execution_end") {
-      expect(ends[0]).toMatchObject({ isError: true, result: { content: "override blew up" } }); // end 与最终 toolResult 一致
+      expect(ends[0]).toMatchObject({ isError: true, result: { content: "override blew up" } }); // end matches the final toolResult
     }
-    expect(llm.callCount).toBe(2); // 不击穿批次/循环
+    expect(llm.callCount).toBe(2); // does not break the batch/loop
   });
 
   it("not-found: tool_execution_start happens before lookup, start/end once each, tool not executed (Pi L445-450 + L608-614)", async () => {
@@ -371,7 +371,7 @@ describe("Tool Runtime (Chapter 03)", () => {
     const recorder = new EventRecorder();
     const messages = await runAgentLoop([{ role: "user", text: "hi" }], baseContext([guarded]), { model: "m" }, llm, recorder.sink);
 
-    // 事件顺序：tool_execution_start → tool_execution_end → message_start(toolResult) → message_end(toolResult)
+    // Event order: tool_execution_start → tool_execution_end → message_start(toolResult) → message_end(toolResult)
     const indexOf = (type: string): number => recorder.events.findIndex((e) => e.type === type);
     expect(indexOf("tool_execution_start")).toBeGreaterThanOrEqual(0);
     expect(indexOf("tool_execution_end")).toBeGreaterThan(indexOf("tool_execution_start"));
@@ -380,7 +380,7 @@ describe("Tool Runtime (Chapter 03)", () => {
     expect(resultStart).toBeGreaterThan(indexOf("tool_execution_end"));
     expect(resultEnd).toBeGreaterThan(resultStart);
 
-    // start/end 各一次：若未来有人把 start 移到 lookup 成功之后，not-found 路径将没有 start
+    // One start and one end each: if someone later moves start to after a successful lookup, the not-found path would have no start
     expect(recorder.toolEvents.filter((e) => e.type === "tool_execution_start")).toHaveLength(1);
     expect(recorder.toolEvents.filter((e) => e.type === "tool_execution_end")).toHaveLength(1);
     expect(messages.find((m) => m.role === "toolResult")).toMatchObject({ isError: true, text: "Tool ghost not found" });
@@ -395,7 +395,7 @@ describe("Tool Runtime (Chapter 03)", () => {
       name: "echo_first",
       async execute(args: never) {
         executed.push("first");
-        controller.abort(); // 执行期间触发 abort：循环在第一个工具返回后 break
+        controller.abort(); // trigger abort during execution: the loop breaks after the first tool returns
         return echo.execute(args);
       },
     };
@@ -415,7 +415,7 @@ describe("Tool Runtime (Chapter 03)", () => {
         { id: "c2", name: "echo_second", arguments: { text: "b" } },
       ],
     };
-    // 第二轮：abort 后仍进入下一轮（hasMoreToolCalls=true）；真实 adapter 此时会因 signal 返回 aborted → 终止①
+    // Turn two: after abort the loop still enters the next turn (hasMoreToolCalls=true); a real adapter would then return aborted because of the signal → termination ①
     const aborted: AssistantMessage = { role: "assistant", stopReason: "aborted", errorMessage: "Operation aborted" };
     const llm = new ScriptedLlm([
       [
@@ -438,24 +438,24 @@ describe("Tool Runtime (Chapter 03)", () => {
       controller.signal,
     );
 
-    expect(executed).toEqual(["first"]); // 第二个工具从未执行
+    expect(executed).toEqual(["first"]); // the second tool was never executed
     const toolResults = messages.filter((m) => m.role === "toolResult");
-    expect(toolResults).toHaveLength(1); // 已完成的第一个 toolResult 正常入史
+    expect(toolResults).toHaveLength(1); // the completed first toolResult enters the history normally
     expect(toolResults[0]).toMatchObject({ toolCallId: "c1", toolName: "echo_first" });
     const turnEnds = recorder.events.filter((e) => e.type === "turn_end");
-    expect(turnEnds).toHaveLength(2); // 工具轮与 aborted 轮均正确收尾
+    expect(turnEnds).toHaveLength(2); // both the tool turn and the aborted turn are closed properly
     if (turnEnds[0]?.type === "turn_end") {
       expect(turnEnds[0].toolResults).toHaveLength(1);
     }
     expect(llm.callCount).toBe(2);
-    expect(recorder.types.at(-1)).toBe("agent_end"); // 生命周期正确收尾
+    expect(recorder.types.at(-1)).toBe("agent_end"); // the lifecycle is closed properly
     expect(messages.at(-1)).toMatchObject({ role: "assistant", stopReason: "aborted" });
   });
 
   it("message event snapshot isolation: a consumer mutating event.message does not pollute history or later LLM requests", async () => {
     const llm = new ScriptedLlm([toolStream([{ id: "c1", name: "echo", args: { text: "hi" } }]), textStream("done")]);
     const mutatingSink: AgentEventSink = (event) => {
-      // 消费者恶意改动事件 payload：快照隔离前，raw-reference 位点会被直接污染内部 history
+      // A consumer maliciously mutates event payloads: before snapshot isolation, raw-reference sites would directly pollute the internal history
       if (event.type === "message_end") {
         event.message.text = "polluted";
         event.message.isError = true;
@@ -464,8 +464,8 @@ describe("Tool Runtime (Chapter 03)", () => {
     const messages = await runAgentLoop([{ role: "user", text: "Echo" }], baseContext(), { model: "m" }, llm, mutatingSink);
 
     expect(messages.find((m) => m.role === "toolResult")).toMatchObject({ text: "hi", isError: false });
-    expect(messages.at(-1)?.text).toBe("done"); // assistant 最终消息同样未被污染
-    const secondRequest = llm.inputs[1]; // 第二轮 LLM 请求（请求时刻快照）
+    expect(messages.at(-1)?.text).toBe("done"); // the final assistant message is not polluted either
+    const secondRequest = llm.inputs[1]; // the second LLM request (snapshot at request time)
     expect(secondRequest.messages.find((m) => m.role === "toolResult")).toMatchObject({ text: "hi", isError: false });
   });
 });

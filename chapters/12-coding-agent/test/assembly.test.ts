@@ -1,9 +1,9 @@
 /**
- * 12 章测试：组装集成（原 10 章 Trace it 离线验证的延续）。
- * 00-09 全部机制在一次 run 中协同：Agent 封装（07）+ skills（09）+ 动态工具（09）。
- * 08 层 Session Compaction 的组装接入见本文件后段 describe（saveSession 触发，
- * 不经 transformContext——压缩归 Session 生命周期，与 08 章语义一致）。
- * 流式 mock LLM 驱动（离线）。12 章新增的产品链路见 e2e.test.ts。
+ * Chapter 12 tests: assembly integration (continuation of the original Chapter 10 Trace it offline verification).
+ * All 00-09 mechanisms working together in one run: Agent wrapper (07) + skills (09) + dynamic tools (09).
+ * The assembly wiring of layer 08 Session Compaction is covered by the describe later in this file (triggered by saveSession,
+ * not via transformContext — compaction belongs to the Session lifecycle, consistent with Chapter 08 semantics).
+ * Driven by a streaming mock LLM (offline). The product pipeline added in Chapter 12 is in e2e.test.ts.
  */
 import { describe, expect, it } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -19,7 +19,7 @@ import type { LLMAdapter } from "../../00-minimal-llm-call/src/index.ts";
 import type { AssistantMessageEvent, Message, Tool } from "../../00-minimal-llm-call/src/index.ts";
 import { createCalculatorTool, createEchoTool } from "../../00-minimal-llm-call/src/index.ts";
 
-/** 流式 mock LLM：记录输入（transformContext 后的消息），按步骤回放（用尽后重复最后一步）。 */
+/** Streaming mock LLM: records inputs (messages after transformContext), replays steps in order (repeats the last step once exhausted). */
 class ChatLlm implements LLMAdapter {
   private steps: (AssistantMessageEvent[])[];
   private next = 0;
@@ -37,7 +37,7 @@ class ChatLlm implements LLMAdapter {
   }
 }
 
-/** 混合 mock LLM：摘要调用（systemPrompt 含「摘要助手」）返回固定摘要，其余调用记录输入并回脚本回复。 */
+/** Hybrid mock LLM: summary calls (systemPrompt contains "summarization assistant") return a fixed summary; other calls record inputs and return scripted replies. */
 class CompactingLlm implements LLMAdapter {
   readonly seenInputs: Message[][] = [];
 
@@ -85,7 +85,7 @@ function unlockTool(): Tool {
   };
 }
 
-/** 按需读取工具（09 章技能机制）：凭 location 读取技能文件。 */
+/** On-demand read tool (Chapter 09 skill mechanism): reads the skill file by location. */
 function readSkillTool(filePath: string): Tool {
   return {
     name: "read_skill",
@@ -97,7 +97,7 @@ function readSkillTool(filePath: string): Tool {
   };
 }
 
-/** 记录 transformContext 时看到的 canonical context，并追加一条注入消息（10 章 Inject）。 */
+/** Records the canonical context seen by transformContext and appends one injected message (Chapter 10 Inject). */
 function markerExtension(seen: Message[][]): ExtensionFactory {
   return (pi) => {
     pi.on("context", async (event) => {
@@ -133,7 +133,7 @@ describe("assembly integration (Chapter 10, Trace it verified offline)", () => {
       llm: chat,
       config: {
         model: "m",
-        // 动态工具（09）
+        // Dynamic tools (09)
         loadTools: (names) => registry.load(names),
       },
     });
@@ -144,22 +144,22 @@ describe("assembly integration (Chapter 10, Trace it verified offline)", () => {
 
     await agent.prompt("Unlock and echo");
 
-    // 1. 技能目录在 systemPrompt：含 location，content 不在其中（层 2/09）
+    // 1. Skill catalog in systemPrompt: contains location, content is not in it (layer 2/09)
     expect(agent.state.systemPrompt).toContain("<available_skills>");
     expect(agent.state.systemPrompt).toContain(skillFile);
     expect(agent.state.systemPrompt).not.toContain("Use calculator to compute");
-    // 1.5 按需读取：read_skill 把技能内容带回历史（层 2/09）
+    // 1.5 On-demand read: read_skill brings the skill content back into history (layer 2/09)
     const readResult = agent.state.messages.find((m) => m.role === "toolResult" && m.toolName === "read_skill");
     expect(readResult?.text).toContain("Use calculator to compute");
-    // 2. 动态工具：unlock 后 echo 在后续轮次可用（层 8/09）
+    // 2. Dynamic tools: after unlock, echo is available in subsequent turns (layer 8/09)
     expect(
       chat.seenInputs.slice(1).some((msgs) => msgs.some((m) => m.role === "assistant" && m.toolCalls?.some((t) => t.name === "echo"))),
     ).toBe(true);
-    // 3. 工具事件完整（层 6/02）
+    // 3. Complete tool events (layer 6/02)
     expect(toolEvents).toContain("read_skill");
     expect(toolEvents).toContain("unlock_echo");
     expect(toolEvents).toContain("echo");
-    // 4. Agent 状态累积（层 5/07）
+    // 4. Agent state accumulates (layer 5/07)
     expect(agent.state.messages.at(-1)).toMatchObject({ role: "assistant", text: "All done" });
     expect(agent.state.isStreaming).toBe(false);
   });
@@ -174,12 +174,12 @@ describe("assembly integration (Chapter 10, Trace it verified offline)", () => {
       config: { model: "m" },
     });
     await agent1.prompt("Compute 1+2");
-    // 消息写进 Entry 树（append-only），entry 行落盘（v2 格式）
+    // Messages are written into the Entry tree (append-only), entry lines are persisted to disk (v2 format)
     const tree = new TreeSession();
     const entries = agent1.state.messages.map((m) => tree.appendMessage(m));
     appendEntries(file, { version: 2, systemPrompt: "Assistant", model: "m" }, entries);
 
-    // 恢复 → 继续（leaf = 最后一条 entry，Pi _buildIndex）
+    // Restore → continue (leaf = last entry, Pi _buildIndex)
     const loaded = loadTree(file);
     expect(loaded?.tree.getMessages()).toHaveLength(2);
     expect(loaded?.tree.getLeafId()).toBe(entries[entries.length - 1].id);
@@ -192,14 +192,14 @@ describe("assembly integration (Chapter 10, Trace it verified offline)", () => {
       initialMessages: loaded?.tree.getMessages(),
     });
     await agent2.prompt("continue");
-    expect(agent2.state.messages).toHaveLength(4); // 恢复 2 + 新 prompt + 回复
+    expect(agent2.state.messages).toHaveLength(4); // 2 restored + new prompt + reply
     expect(agent2.state.messages[0]).toMatchObject({ role: "user", text: "Compute 1+2" });
 
     rmSync(join(tmpdir(), "lpia-10-"), { recursive: true, force: true });
   });
 });
 
-/** 08 层压缩历史（估算 token ≈ 4+6+1+38+2+11+2 = 64 > limitTokens=50；keepRecentTokens=10 → 切点落在 U3）。 */
+/** Layer 08 compaction history (estimated tokens ≈ 4+6+1+38+2+11+2 = 64 > limitTokens=50; keepRecentTokens=10 → cut point lands on U3). */
 const compactionHistory: Message[] = [
   { role: "user", text: "Task 1: please implement a calculator." },
   {
@@ -229,22 +229,22 @@ describe("layer 08: Session Compaction wiring (triggered by saveSession, not via
     assembly.agent.state.messages.push(...compactionHistory);
     await assembly.saveSession();
 
-    // 1. Session source of truth：7 条消息 entry 一条不少，CompactionEntry 纯追加
+    // 1. Session source of truth: not a single one of the 7 message entries is lost, CompactionEntry is purely appended
     const entries = assembly.session.getEntries();
     expect(entries.filter((e) => e.type === "message")).toHaveLength(7);
     const compaction = entries.find((e) => e.type === "compaction");
     expect(compaction).toBeDefined();
-    expect(compaction?.parentId).toBe(entries[6].id); // 旧 leaf = A3 的 entry
+    expect(compaction?.parentId).toBe(entries[6].id); // old leaf = A3's entry
     expect(assembly.session.getLeafId()).toBe(compaction?.id);
-    // 2. 重建投影缩短：summary + U3 + A3（3 条，而非完整 7 条）
+    // 2. Rebuilt projection is shorter: summary + U3 + A3 (3 messages instead of the full 7)
     const context = assembly.session.buildSessionContext();
     expect(context).toHaveLength(3);
     expect(context[0].text).toContain("<summary>");
     expect(context[1].text).toContain("Task 3");
-    // 3. canonical state 同步刷新（replaceMessages seam，Pi agent-session.ts L2004-2007）
+    // 3. canonical state refreshed in sync (replaceMessages seam, Pi agent-session.ts L2004-2007)
     expect(assembly.agent.state.messages).toHaveLength(3);
     expect(assembly.agent.state.messages[0].text).toContain("<summary>");
-    // 4. 摘要 LLM 收到的是被压前缀（5 条），不是全量历史
+    // 4. The summary LLM receives the compacted prefix (5 messages), not the full history
     expect(llm.seenInputs[0]).toHaveLength(5);
   });
 
@@ -263,7 +263,7 @@ describe("layer 08: Session Compaction wiring (triggered by saveSession, not via
     await assembly.agent.prompt("Task 4: continue");
 
     const chatInput = llm.seenInputs.at(-1)!;
-    expect(chatInput).toHaveLength(4); // summary + U3 + A3 + 新 prompt
+    expect(chatInput).toHaveLength(4); // summary + U3 + A3 + new prompt
     expect(chatInput[0].text).toContain("<summary>");
     expect(chatInput.some((m) => m.text?.includes("Task 1"))).toBe(false);
     expect(chatInput.at(-1)?.text).toBe("Task 4: continue");
@@ -282,11 +282,11 @@ describe("layer 08: Session Compaction wiring (triggered by saveSession, not via
     a1.agent.state.messages.push(...compactionHistory);
     await a1.saveSession();
 
-    // CompactionEntry 与消息一样落盘（跨 run 持久）
+    // CompactionEntry is persisted to disk just like messages (persists across runs)
     const loaded = loadTree(file);
     expect(loaded!.tree.getEntries().some((e) => e.type === "compaction")).toBe(true);
 
-    // 恢复：canonical 初始消息 = 重建 context（3 条），不是完整历史（7 条）
+    // Restore: canonical initial messages = rebuilt context (3 messages), not the full history (7 messages)
     const a2 = await createCodingAgent({
       cwd: tmpdir(),
       model: "m",
@@ -312,15 +312,15 @@ describe("layer 08: Session Compaction wiring (triggered by saveSession, not via
       compact: COMPACT_SETTINGS,
     });
     assembly.agent.state.messages.push(...compactionHistory);
-    await assembly.saveSession(); // 压缩：canonical = summary + U3 + A3
+    await assembly.saveSession(); // compaction: canonical = summary + U3 + A3
 
     await assembly.agent.prompt("continue");
 
-    // 扩展注入发生在压缩之后：extension 看到的 canonical context 是重建后的 4 条，不是完整历史
+    // Extension injection happens after compaction: the canonical context the extension sees is the rebuilt 4 messages, not the full history
     const seenByExtension = extensionSeen.at(-1)!;
     expect(seenByExtension).toHaveLength(4);
     expect(seenByExtension[0].text).toContain("<summary>");
-    // provider 输入 = 重建 context + 扩展注入消息（5 条）
+    // provider input = rebuilt context + extension-injected message (5 messages)
     const providerInput = llm.seenInputs.at(-1)!;
     expect(providerInput).toHaveLength(5);
     expect(providerInput.at(-1)?.text).toBe("[extension injection marker]");

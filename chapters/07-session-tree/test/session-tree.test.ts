@@ -1,9 +1,9 @@
 /**
- * 07 章测试（Phase 2）：Entry 树会话。
- * 覆盖：append 后 leaf 移动、fork 双支隔离、navigate 回溯、向根查询、custom entry、
- * getTree/getChildren、JSONL round-trip 与容错、分支后继续对话集成、
- * 恢复后 leaf 正确、树价值（状态从分支路径推导）。
- * 流式 mock LLM 驱动（离线）。
+ * Chapter 07 tests (Phase 2): the Entry tree session.
+ * Covers: leaf moves after append, isolation of two forked branches, navigate backtracking, querying toward the root, custom entry,
+ * getTree/getChildren, JSONL round-trip and fault tolerance, integration of continuing a conversation after branching,
+ * correct leaf after restore, and the value of the tree (state derived from the branch path).
+ * Driven by a streaming mock LLM (offline).
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -16,7 +16,7 @@ import type { LLMAdapter } from "../../00-minimal-llm-call/src/index.ts";
 import type { AssistantMessageEvent, Message, Tool } from "../../00-minimal-llm-call/src/index.ts";
 import { createCalculatorTool } from "../../00-minimal-llm-call/src/index.ts";
 
-/** 流式 mock LLM：步骤用尽后重复最后一步。 */
+/** Streaming mock LLM: once the steps are exhausted, it repeats the last step. */
 class ScriptedLlm implements LLMAdapter {
   private steps: (AssistantMessageEvent[])[];
   private next = 0;
@@ -63,8 +63,8 @@ function makeAgent(llm: LLMAdapter, initialMessages?: Message[], tools: Tool[] =
 }
 
 /**
- * 把 Agent 的新增消息写进树并落盘（Pi AgentSession 的 message_end → appendMessage 模式）。
- * 新增消息 = agent.state.messages 中超出「当前分支消息数」的部分。
+ * Writes the Agent's new messages into the tree and persists them (the message_end → appendMessage pattern of Pi's AgentSession).
+ * New messages = the part of agent.state.messages beyond the "current branch message count".
  */
 function persist(tree: TreeSession, agent: Agent, file: string): void {
   const before = tree.getMessages().length;
@@ -72,7 +72,7 @@ function persist(tree: TreeSession, agent: Agent, file: string): void {
   appendEntries(file, { version: 2, systemPrompt: "assistant", model: "m" }, entries);
 }
 
-/** 计数器工具：状态存 tool result details，reconstruct 从分支路径推导（todo.ts 机制的最小版）。 */
+/** Counter tool: state lives in tool result details, reconstruct derives it from the branch path (a minimal version of the todo.ts mechanism). */
 function createCounterTool(): Tool & { count: number; reconstruct: (entries: Entry[]) => void } {
   const tool = {
     count: 0,
@@ -98,7 +98,7 @@ function createCounterTool(): Tool & { count: number; reconstruct: (entries: Ent
   return tool;
 }
 
-/** 临时会话文件（afterEach 统一清理）。 */
+/** Temporary session file (cleaned up in afterEach). */
 let tempRoot: string | undefined;
 function tempFile(): string {
   tempRoot ??= mkdtempSync(join(tmpdir(), "lpia-07-"));
@@ -110,7 +110,7 @@ describe("Entry tree (Chapter 07 Phase 2)", () => {
     const tree = new TreeSession();
     const e1 = tree.appendMessage({ role: "user", text: "Hello" });
     expect(tree.getLeafId()).toBe(e1.id);
-    expect(e1.parentId).toBeNull(); // 首条 entry 是根
+    expect(e1.parentId).toBeNull(); // the first entry is the root
     const e2 = tree.appendMessage({ role: "assistant", text: "reply" });
     expect(tree.getLeafId()).toBe(e2.id);
     expect(e2.parentId).toBe(e1.id);
@@ -120,15 +120,15 @@ describe("Entry tree (Chapter 07 Phase 2)", () => {
     const tree = new TreeSession();
     const u1 = tree.appendMessage({ role: "user", text: "A1" });
     const a1 = tree.appendMessage({ role: "assistant", text: "A reply" });
-    tree.branch(u1.id); // 分叉到根
+    tree.branch(u1.id); // fork at the root
     const b1 = tree.appendMessage({ role: "user", text: "B1" });
     const b2 = tree.appendMessage({ role: "assistant", text: "B reply" });
-    // leaf 在 B 支
+    // leaf is on branch B
     expect(tree.getLeafId()).toBe(b2.id);
-    // 两支路径互不污染
+    // the two branch paths do not pollute each other
     expect(tree.getBranch(a1.id).map((e) => e.id)).toEqual([u1.id, a1.id]);
     expect(tree.getBranch().map((e) => e.id)).toEqual([u1.id, b1.id, b2.id]);
-    // A 支没有 B 的 entry
+    // branch A has no entries from B
     expect(tree.getChildren(u1.id).map((e) => e.id)).toEqual([a1.id, b1.id]);
   });
 
@@ -137,21 +137,21 @@ describe("Entry tree (Chapter 07 Phase 2)", () => {
     const u1 = tree.appendMessage({ role: "user", text: "Q" });
     const a1 = tree.appendMessage({ role: "assistant", text: "R1" });
     const a2 = tree.appendMessage({ role: "assistant", text: "R2" });
-    tree.branch(a1.id); // 切到历史 entry
+    tree.branch(a1.id); // switch to a historical entry
     expect(tree.getLeafId()).toBe(a1.id);
     const a3 = tree.appendMessage({ role: "assistant", text: "R3" });
     expect(a3.parentId).toBe(a1.id);
     expect(tree.getLeafId()).toBe(a3.id);
-    expect(tree.getEntry(a2.id)).toBeDefined(); // 原路径 R2 仍在（append-only，不删除）
+    expect(tree.getEntry(a2.id)).toBeDefined(); // the original path R2 is still there (append-only, nothing is deleted)
   });
 
   it("getBranch walks toward the root (root→leaf order); branching to a nonexistent entry throws", () => {
     const tree = new TreeSession();
     const u1 = tree.appendMessage({ role: "user", text: "Q" });
     const a1 = tree.appendMessage({ role: "assistant", text: "R" });
-    expect(tree.getBranch().map((e) => e.id)).toEqual([u1.id, a1.id]); // 默认从 leaf 起
+    expect(tree.getBranch().map((e) => e.id)).toEqual([u1.id, a1.id]); // starts from leaf by default
     expect(tree.getBranch(u1.id).map((e) => e.id)).toEqual([u1.id]);
-    expect(() => tree.branch("nope")).toThrow("not found"); // Pi L1361-1366 校验
+    expect(() => tree.branch("nope")).toThrow("not found"); // Pi L1361-1366 validation
   });
 
   it("custom entry: enters the tree, advances the leaf, not part of the message path (Pi CustomEntry, not in the LLM context)", () => {
@@ -161,7 +161,7 @@ describe("Entry tree (Chapter 07 Phase 2)", () => {
     expect(tree.getEntry(c1.id)).toBeDefined();
     expect(c1.parentId).toBe(u1.id);
     expect(tree.getLeafId()).toBe(c1.id);
-    expect(tree.getMessages()).toHaveLength(1); // custom 不产消息
+    expect(tree.getMessages()).toHaveLength(1); // custom produces no message
     expect(tree.getMessages()[0]).toMatchObject({ role: "user", text: "Q" });
   });
 
@@ -173,8 +173,8 @@ describe("Entry tree (Chapter 07 Phase 2)", () => {
     const b1 = tree.appendMessage({ role: "assistant", text: "R2" });
     const roots = tree.getTree();
     expect(roots).toHaveLength(1);
-    expect(roots[0].children.map((c) => c.entry.id)).toEqual([tree.getChildren(u1.id)[0].id, b1.id]); // 按 timestamp
-    // 孤儿当根：parent 缺失的 entry 独立成根（Pi L1332-1335）
+    expect(roots[0].children.map((c) => c.entry.id)).toEqual([tree.getChildren(u1.id)[0].id, b1.id]); // by timestamp
+    // orphans become roots: an entry whose parent is missing becomes a root of its own (Pi L1332-1335)
     const orphan: Entry = {
       type: "message",
       id: "o1",
@@ -201,8 +201,8 @@ describe("JSONL persistence (Chapter 07 Phase 2)", () => {
     expect(loaded).not.toBeNull();
     expect(loaded?.header).toMatchObject({ systemPrompt: "assistant", model: "m" });
     expect(loaded?.tree.getEntries()).toHaveLength(3);
-    expect(loaded?.tree.getLeafId()).toBe(b1.id); // 恢复后 leaf = 最后一条 entry（Pi _buildIndex L959）
-    expect(loaded?.tree.getBranch(a1.id).map((e) => e.id)).toEqual([u1.id, a1.id]); // A 支完好
+    expect(loaded?.tree.getLeafId()).toBe(b1.id); // after restore, leaf = the last entry (Pi _buildIndex L959)
+    expect(loaded?.tree.getBranch(a1.id).map((e) => e.id)).toEqual([u1.id, a1.id]); // branch A is intact
   });
 
   it("JSONL fault tolerance: corrupted lines are skipped; append adds a newline first if the trailing newline is missing", () => {
@@ -211,17 +211,17 @@ describe("JSONL persistence (Chapter 07 Phase 2)", () => {
     tree.appendMessage({ role: "user", text: "first message" });
     const a1 = tree.appendMessage({ role: "assistant", text: "second message" });
     appendEntries(file, { version: 2, systemPrompt: "assistant", model: "m" }, tree.getEntries());
-    // 破坏中间行：单行损坏不杀死整个会话
+    // corrupt a middle line: a single broken line must not kill the whole session
     const raw = readFileSync(file, "utf8");
     const lines = raw.split("\n").filter((l) => l);
     writeFileSync(file, [lines[0], "{{{broken", ...lines.slice(1)].join("\n") + "\n", "utf8");
     const loaded = loadTree(file);
     expect(loaded?.tree.getMessages().map((m) => m.text)).toEqual(["first message", "second message"]);
     expect(loaded?.tree.getLeafId()).toBe(a1.id);
-    // 缺尾换行：外部写入后无换行 → append 先补换行，不合并损坏
+    // missing trailing newline: after an external write without a newline → append adds the newline first instead of merging into a broken line
     writeFileSync(file, raw.trimEnd(), "utf8");
     const tree2 = new TreeSession();
-    tree2.load(tree.getEntries()); // 复用现有 entry，leaf 落在最后一条（追加位置正确）
+    tree2.load(tree.getEntries()); // reuse the existing entries; leaf lands on the last one (correct append position)
     const u2 = tree2.appendMessage({ role: "user", text: "third message" });
     appendEntries(file, { version: 2, systemPrompt: "assistant", model: "m" }, [u2]);
     const loaded2 = loadTree(file);
@@ -231,7 +231,7 @@ describe("JSONL persistence (Chapter 07 Phase 2)", () => {
   it("returns null when the file does not exist; returns null when the header is corrupted (unrecoverable semantics)", () => {
     const file = tempFile();
     expect(loadTree(file)).toBeNull();
-    writeFileSync(file, '{"version": 1, "systemPrompt": "x", "model": "m"}\n', "utf8"); // v1 线性头不匹配 v2
+    writeFileSync(file, '{"version": 1, "systemPrompt": "x", "model": "m"}\n', "utf8"); // a v1 linear header does not match v2
     expect(loadTree(file)).toBeNull();
     writeFileSync(file, "not json\n", "utf8");
     expect(loadTree(file)).toBeNull();
@@ -242,7 +242,7 @@ describe("integration (Chapter 07 Phase 2, scripted LLM)", () => {
   it("continue the conversation after branching: switch to a past entry and rebuild the Agent; new and old branch message sequences are correct", async () => {
     const file = tempFile();
     const tree = new TreeSession();
-    // 分支 A：算 1+2
+    // branch A: compute 1+2
     const agentA = makeAgent(
       new ScriptedLlm([toolStream([{ id: "c1", name: "calculator", args: { a: 1, b: 2 } }]), textStream("3")]),
     );
@@ -250,7 +250,7 @@ describe("integration (Chapter 07 Phase 2, scripted LLM)", () => {
     persist(tree, agentA, file);
     const a1Reply = tree.getLeafId()!;
     const branchPoint = tree.getBranch()[0].id;
-    // 分支 B：从根分叉，算 3+4
+    // branch B: fork from the root, compute 3+4
     tree.branch(branchPoint);
     const agentB = makeAgent(
       new ScriptedLlm([toolStream([{ id: "c2", name: "calculator", args: { a: 3, b: 4 } }]), textStream("7")]),
@@ -258,8 +258,8 @@ describe("integration (Chapter 07 Phase 2, scripted LLM)", () => {
     );
     await agentB.prompt("compute 3+4");
     persist(tree, agentB, file);
-    // 两支隔离：同根、第二层就分叉、消息互不污染
-    // 分支 B 路径 = u1 + userB + b1(tool) + trB + b1text（5 条）；分支 A 路径 = u1 + a1(tool) + tr1 + a1text（4 条）
+    // the two branches are isolated: same root, they fork at the second level, messages do not pollute each other
+    // branch B path = u1 + userB + b1(tool) + trB + b1text (5 messages); branch A path = u1 + a1(tool) + tr1 + a1text (4 messages)
     expect(tree.getBranch()[0].id).toBe(branchPoint);
     expect(tree.getBranch()).toHaveLength(5);
     expect(tree.getBranch(a1Reply)).toHaveLength(4);
@@ -270,14 +270,14 @@ describe("integration (Chapter 07 Phase 2, scripted LLM)", () => {
   it("after save and restore the leaf is correct and the continued conversation lands on the original branch", async () => {
     const file = tempFile();
     const tree = new TreeSession();
-    // 分支 A
+    // branch A
     const agentA = makeAgent(
       new ScriptedLlm([toolStream([{ id: "c1", name: "calculator", args: { a: 1, b: 2 } }]), textStream("3")]),
     );
     await agentA.prompt("compute 1+2");
     persist(tree, agentA, file);
     const branchPoint = tree.getBranch()[0].id;
-    // 分支 B
+    // branch B
     tree.branch(branchPoint);
     const agentB = makeAgent(
       new ScriptedLlm([toolStream([{ id: "c2", name: "calculator", args: { a: 3, b: 4 } }]), textStream("7")]),
@@ -286,11 +286,11 @@ describe("integration (Chapter 07 Phase 2, scripted LLM)", () => {
     await agentB.prompt("compute 3+4");
     persist(tree, agentB, file);
     const bLeaf = tree.getLeafId()!;
-    // 恢复：leaf 正确落在 B 支
+    // restore: leaf correctly lands on branch B
     const loaded = loadTree(file);
     expect(loaded).not.toBeNull();
     expect(loaded?.tree.getLeafId()).toBe(bLeaf);
-    // 继续对话落在原分支（历史从 B 支路径恢复）
+    // the continued conversation lands on the original branch (history restored from the branch B path)
     const agentC = makeAgent(new ScriptedLlm([textStream("second round")]), loaded!.tree.getMessages());
     await agentC.prompt("one more round");
     expect(agentC.state.messages).toHaveLength(loaded!.tree.getMessages().length + 2);
@@ -316,7 +316,7 @@ describe("integration (Chapter 07 Phase 2, scripted LLM)", () => {
     await agent.prompt("count again");
     persist(tree, agent, file);
     expect(counter.count).toBe(2);
-    // 分支回溯：回到第一条 counter 工具结果 entry，状态推导回 count=1
+    // branch backtracking: go back to the first counter tool result entry, the derived state reverts to count=1
     const toolResults = tree
       .getEntries()
       .filter((e) => e.type === "message" && (e as MessageEntry).message.role === "toolResult" && (e as MessageEntry).message.toolName === "counter");
@@ -324,7 +324,7 @@ describe("integration (Chapter 07 Phase 2, scripted LLM)", () => {
     tree.branch(toolResults[0].id);
     counter.reconstruct(tree.getBranch());
     expect(counter.count).toBe(1);
-    // 回到根：状态清零
+    // back to the root: state is reset to zero
     tree.branch(tree.getBranch()[0].id);
     counter.reconstruct(tree.getBranch());
     expect(counter.count).toBe(0);

@@ -1,6 +1,6 @@
 /**
- * 06 章测试：Context Transformation——transformContext/getApiKey/prepareNextTurn/shouldStopAfterTurn。
- * 流式 mock LLM 驱动（离线）。
+ * Chapter 06 tests: Context Transformation - transformContext/getApiKey/prepareNextTurn/shouldStopAfterTurn.
+ * Driven by a streaming mock LLM (offline).
  */
 import { describe, expect, it } from "vitest";
 import { runAgentLoop, type AgentEventSink } from "../src/agent-loop.ts";
@@ -15,7 +15,7 @@ import type {
 } from "../../00-minimal-llm-call/src/index.ts";
 import { createCalculatorTool, createEchoTool } from "../../00-minimal-llm-call/src/index.ts";
 
-/** 流式 mock LLM：记录每次调用的输入（消息、apiKey、model、systemPrompt）。 */
+/** Streaming mock LLM: records each call's input (messages, apiKey, model, systemPrompt). */
 class ScriptedLlm implements LLMAdapter {
   private steps: (AssistantMessageEvent[])[];
   private next = 0;
@@ -57,7 +57,7 @@ function toolStream(calls: { id: string; name: string; args: Record<string, unkn
   ];
 }
 
-/** stopReason = error / aborted 的最终流（适配器契约：失败编码进流，不 throw）。 */
+/** Final stream with stopReason = error / aborted (adapter contract: failures are encoded into the stream, not thrown). */
 function failStream(stopReason: "error" | "aborted"): AssistantMessageEvent[] {
   return [
     { type: "start", partial: { role: "assistant", stopReason } },
@@ -72,7 +72,7 @@ function failStream(stopReason: "error" | "aborted"): AssistantMessageEvent[] {
   ];
 }
 
-/** 消息标签：用于断言 LLM/transform 输入序列。 */
+/** Message labels: used to assert LLM/transform input sequences. */
 function labelOf(m: Message): string {
   if (m.role === "user") return `U:${m.text}`;
   if (m.role === "toolResult") return `T:${m.toolName}`;
@@ -108,7 +108,7 @@ describe("Context Transformation (Chapter 06)", () => {
     const llm = new ScriptedLlm([textStream("done")]);
     await runAgentLoop([{ role: "user", text: "what time is it" }], baseContext(), config, llm, () => {});
 
-    // 模型收到的消息包含变换注入的背景（但 context 本身不被修改）
+    // The messages the model receives include the background injected by the transform (but the context itself is not modified)
     const seen = llm.seenInputs[0].messages;
     expect(seen.some((m) => m.text === "[system context] current time 12:00")).toBe(true);
   });
@@ -125,18 +125,18 @@ describe("Context Transformation (Chapter 06)", () => {
     const llm = new ScriptedLlm([toolStream([{ id: "c1", name: "calculator", args: { a: 1, b: 2 } }]), textStream("3")]);
     await runAgentLoop([{ role: "user", text: "compute" }], baseContext(), config, llm, () => {});
 
-    expect(transformCalls).toBe(2); // 两轮 LLM 调用各一次
+    expect(transformCalls).toBe(2); // once for each of the two LLM calls
   });
 
   it("transformContext only affects messages sent to the LLM and does not rewrite context history", async () => {
     const config: AgentLoopConfig = {
       model: "m",
-      transformContext: async (messages) => messages.slice(0, 1), // 只留第一条
+      transformContext: async (messages) => messages.slice(0, 1), // keep only the first message
     };
     const llm = new ScriptedLlm([toolStream([{ id: "c1", name: "calculator", args: { a: 1, b: 2 } }]), textStream("3")]);
     await runAgentLoop([{ role: "user", text: "compute" }], baseContext(), config, llm, () => {});
 
-    // 第二轮发给 LLM 的消息被裁剪（只有第一条）
+    // The messages sent to the LLM on the second call are trimmed (only the first one)
     expect(llm.seenInputs[1].messages).toHaveLength(1);
   });
 
@@ -172,7 +172,7 @@ describe("Context Transformation (Chapter 06)", () => {
         return undefined;
       },
     };
-    // 第 1 轮带工具 → hasMoreToolCalls=true → 第 2 轮（model-b 生效）
+    // Turn 1 includes a tool → hasMoreToolCalls=true → turn 2 (model-b takes effect)
     const llm = new ScriptedLlm([
       toolStream([{ id: "c1", name: "calculator", args: { a: 1, b: 2 } }]),
       textStream("second round"),
@@ -181,24 +181,24 @@ describe("Context Transformation (Chapter 06)", () => {
 
     expect(llm.callCount).toBe(2);
     expect(llm.seenInputs[1]).toMatchObject({ model: "model-b" });
-    // context replacement 真正生效：下一轮 LLM 请求看到替换后的 systemPrompt（不只是 model 切换）
+    // The context replacement really takes effect: the next LLM request sees the replaced systemPrompt (not just a model switch)
     expect(llm.seenInputs[1].systemPrompt).toBe("replaced system prompt");
-    // 第 2 轮输入历史：prompt + assistant(tool_use) + toolResult
+    // Turn 2 input history: prompt + assistant(tool_use) + toolResult
     expect(llm.seenInputs[1].messages).toHaveLength(3);
   });
 
   it("shouldStopAfterTurn: true → graceful stop (the current turn ends normally, tool results are persisted)", async () => {
     const config: AgentLoopConfig = {
       model: "m",
-      shouldStopAfterTurn: async ({ toolResults }) => toolResults.length > 0, // 有工具结果就停
+      shouldStopAfterTurn: async ({ toolResults }) => toolResults.length > 0, // stop as soon as there are tool results
     };
     const llm = new ScriptedLlm([toolStream([{ id: "c1", name: "calculator", args: { a: 1, b: 2 } }])]);
     const recorder = new EventRecorder();
     const messages = await runAgentLoop([{ role: "user", text: "compute" }], baseContext(), config, llm, recorder.sink);
 
-    expect(llm.callCount).toBe(1); // 工具回合后立即停，不再调用 LLM
+    expect(llm.callCount).toBe(1); // stops right after the tool turn; the LLM is not called again
     expect(recorder.types.at(-1)).toBe("agent_end");
-    // 工具结果已落盘（优雅停止的保证）
+    // Tool results have been persisted (the graceful-stop guarantee)
     expect(messages.some((m) => m.role === "toolResult" && m.text === "3")).toBe(true);
   });
 
@@ -216,7 +216,7 @@ describe("Context Transformation (Chapter 06)", () => {
   });
 
   it("canonical vs LLM view: transform input is the full canonical context; its return value only goes into this LLM request (not written back automatically)", async () => {
-    // canonical 预置历史：U1 / A1 / U2（与本次任务无关）
+    // Pre-populated canonical history: U1 / A1 / U2 (unrelated to this task)
     const oldReply: AssistantMessage = { role: "assistant", text: "A1", stopReason: "end_turn" };
     const history: Message[] = [
       { role: "user", text: "U1" },
@@ -227,11 +227,11 @@ describe("Context Transformation (Chapter 06)", () => {
     const config: AgentLoopConfig = {
       model: "m",
       transformContext: async (messages) => {
-        transformInputs.push([...messages]); // 记录输入快照（输入是 canonical 原引用）
-        return messages.slice(-1);           // 只把最后一条投影给 LLM
+        transformInputs.push([...messages]); // record a snapshot of the input (the input is the original canonical reference)
+        return messages.slice(-1);           // project only the last message to the LLM
       },
     };
-    // 两个 LLM 调用：工具回合 + 最终回复，用于验证第二轮 transform 仍从完整 canonical 出发
+    // Two LLM calls: a tool turn + a final reply, used to verify that the second transform still starts from the full canonical context
     const llm = new ScriptedLlm([toolStream([{ id: "c1", name: "calculator", args: { a: 1, b: 2 } }]), textStream("3")]);
     const messages = await runAgentLoop(
       [{ role: "user", text: "U3" }],
@@ -241,17 +241,17 @@ describe("Context Transformation (Chapter 06)", () => {
       () => {},
     );
 
-    // 1. transform 输入 = 完整 canonical（旧历史 + 本轮 prompt）
+    // 1. transform input = the full canonical context (old history + this run's prompt)
     expect(transformInputs[0].map(labelOf)).toEqual(["U:U1", "A", "U:U2", "U:U3"]);
-    // 2. LLM 第 1 次请求只看到投影（最后一条）
+    // 2. The 1st LLM request sees only the projection (the last message)
     expect(llm.seenInputs[0].messages.map(labelOf)).toEqual(["U:U3"]);
-    // 3. 第 2 轮 transform 输入仍来自完整 canonical（6 条：历史 + 本轮 prompt + assistant + toolResult），
-    //    不是第 1 次 slice(-1) 的残留——transform return value 不自动写回 canonical
+    // 3. The 2nd transform input still comes from the full canonical context (6 messages: history + this run's prompt + assistant + toolResult),
+    //    not the leftovers of the 1st slice(-1) - the transform return value is not automatically written back to canonical
     expect(transformInputs[1]).toHaveLength(6);
     expect(transformInputs[1].at(-1)).toMatchObject({ role: "toolResult" });
-    // 4. 第 2 次 LLM 请求同样只看到该轮投影（最后一条 toolResult）
+    // 4. The 2nd LLM request likewise sees only that turn's projection (the last toolResult)
     expect(llm.seenInputs[1].messages.map(labelOf)).toEqual(["T:calculator"]);
-    // 5. newMessages 只含本 run 新增消息（U3/A/T/A），不含预置历史 U1/A1/U2
+    // 5. newMessages contains only the messages added in this run (U3/A/T/A), not the pre-populated history U1/A1/U2
     expect(messages.map(labelOf)).toEqual(["U:U3", "A", "T:calculator", "A"]);
   });
 
@@ -277,7 +277,7 @@ describe("Context Transformation (Chapter 06)", () => {
     const llm = new ScriptedLlm([textStream("A"), textStream("B"), textStream("C")]);
     let mutated = false;
     const sink: AgentEventSink = (event) => {
-      // 消费者收到 steering 的 message_end 后篡改事件 payload（payload 是浅拷贝快照）
+      // The consumer mutates the event payload after receiving steering's message_end (the payload is a shallow-copy snapshot)
       if (event.type === "message_end" && event.message.role === "user" && event.message.text === "S-between-turns") {
         event.message.text = "MUTATED";
         mutated = true;
@@ -285,17 +285,17 @@ describe("Context Transformation (Chapter 06)", () => {
     };
     const messages = await runAgentLoop([{ role: "user", text: "task" }], baseContext(), config, llm, sink);
 
-    // 篡改确实发生在事件侧
+    // The mutation really did happen on the event side
     expect(mutated).toBe(true);
-    // steering 轮的 transform 输入（canonical 原引用内容）与 LLM input 未被污染
+    // The steering turn's transform input (the original canonical reference contents) and the LLM input are not polluted
     expect(transformInputs[1].some((m) => m.text === "S-between-turns")).toBe(true);
     expect(transformInputs[1].some((m) => m.text === "MUTATED")).toBe(false);
     expect(llm.seenInputs[1].messages.some((m) => m.text === "S-between-turns")).toBe(true);
     expect(llm.seenInputs[1].messages.some((m) => m.text === "MUTATED")).toBe(false);
-    // newMessages 未被污染
+    // newMessages is not polluted
     expect(messages.some((m) => m.text === "S-between-turns")).toBe(true);
     expect(messages.some((m) => m.text === "MUTATED")).toBe(false);
-    // follow-up 轮的 transform 输入同时包含 steering 与 follow-up（transform 永远发生在注入之后）
+    // The follow-up turn's transform input contains both steering and follow-up (the transform always happens after injection)
     const thirdUsers = transformInputs[2].filter((m) => m.role === "user").map((m) => m.text);
     expect(thirdUsers).toEqual(["task", "S-between-turns", "F-after-stop"]);
   });
@@ -329,8 +329,8 @@ describe("Context Transformation (Chapter 06)", () => {
     };
     await runAgentLoop([{ role: "user", text: "compute" }], baseContext(), config, llm, sink);
 
-    // 每个正常 turn 后严格满足：turn_end → prepareNextTurn → shouldStopAfterTurn → steeringPoll；
-    // 初始 steeringPoll（Chapter 05 既有机制）位于首个 turn_start 之后、首轮 LLM 之前
+    // After every normal turn the order is strictly: turn_end → prepareNextTurn → shouldStopAfterTurn → steeringPoll;
+    // the initial steeringPoll (an existing Chapter 05 mechanism) sits after the first turn_start and before the first LLM call
     expect(order).toEqual([
       "turn_start",
       "steeringPoll",
@@ -345,9 +345,9 @@ describe("Context Transformation (Chapter 06)", () => {
       "steeringPoll",
       "followUpPoll",
     ]);
-    // shouldStopAfterTurn 收到的是 prepareNextTurn 替换后的 context
+    // shouldStopAfterTurn receives the context as replaced by prepareNextTurn
     expect(shouldStopContextSystemPrompt).toBe("v2");
-    // 下一轮 LLM 请求看到替换后的 canonical systemPrompt
+    // The next LLM request sees the replaced canonical systemPrompt
     expect(llm.seenInputs[1].systemPrompt).toBe("v2");
   });
 
@@ -379,17 +379,17 @@ describe("Context Transformation (Chapter 06)", () => {
     const recorder = new EventRecorder();
     const messages = await runAgentLoop([{ role: "user", text: "task" }], baseContext(), config, llm, recorder.sink);
 
-    // 当前 turn 正常落盘：turn_end 已发、结果进 newMessages
+    // The current turn is persisted normally: turn_end has been emitted and the results are in newMessages
     expect(recorder.types).toContain("turn_end");
     expect(messages.at(-1)).toMatchObject({ role: "assistant", text: "done" });
-    // prepareNextTurn 与 shouldStopAfterTurn 都被调用
+    // Both prepareNextTurn and shouldStopAfterTurn are called
     expect(prepareCalls).toBe(1);
     expect(shouldStopCalls).toBe(1);
-    // steering 总轮询 = 仅初始（turn-end poll 被跳过）；follow-up 0；无新 turn
+    // Total steering polls = initial only (the turn-end poll is skipped); follow-up 0; no new turn
     expect(steeringPolls).toBe(1);
     expect(followUpPolls).toBe(0);
     expect(recorder.types.filter((t) => t === "turn_start")).toHaveLength(1);
-    // agent_end 收尾
+    // agent_end finishes the run
     expect(recorder.types.at(-1)).toBe("agent_end");
   });
 
@@ -434,15 +434,15 @@ describe("Context Transformation (Chapter 06)", () => {
     const recorder = new EventRecorder();
     await runAgentLoop([{ role: "user", text: "task" }], baseContext(), config, llm, recorder.sink);
 
-    // 调用前钩子已执行（LLM 请求确实发出）
+    // The pre-call hooks have run (the LLM request was actually sent)
     expect(transformCalls).toBe(1);
     expect(apiKeyCalls).toBe(1);
-    // 早退边界：turn 后钩子全部跳过（Pi L196-200 return 在 L226/L247/L259/L263 之前）
+    // Early-exit boundary: all post-turn hooks are skipped (the return at Pi L196-200 comes before L226/L247/L259/L263)
     expect(prepareCalls).toBe(0);
     expect(shouldStopCalls).toBe(0);
-    expect(steeringPolls).toBe(1); // 仅初始 poll
+    expect(steeringPolls).toBe(1); // initial poll only
     expect(followUpPolls).toBe(0);
-    // 事件收尾：turn_end → agent_end
+    // Event wrap-up: turn_end → agent_end
     expect(recorder.types).toContain("turn_end");
     expect(recorder.types.at(-1)).toBe("agent_end");
   });

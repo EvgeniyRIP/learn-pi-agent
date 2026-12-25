@@ -1,30 +1,30 @@
 /**
- * 12 章产品工具：bash（执行 shell 命令，Pi 蓝本 harness/tools/bash.ts 全文 161 行
- * 与 coding-agent/src/core/tools/bash.ts 全文 545 行的教学子集）。
+ * Chapter 12 product tool: bash (runs shell commands; a teaching subset of the Pi blueprint harness/tools/bash.ts, 161 lines in total,
+ * and coding-agent/src/core/tools/bash.ts, 545 lines in total).
  *
- * 与 Pi 对齐的机制：
- * - parameters schema（Pi bashSchema L11-14）：command / timeout（秒，可选）
- * - timeout 校验（Pi L41-49：有限正数、上限 MAX_TIMEOUT_SECONDS=2147483.647 秒，bash.ts L8）
- * - 非零退出码抛错（Pi harness L152-154：Command exited with code X），由 01 章流水线转错误 toolResult
- * - 超时抛错（Pi L146-150：Command timed out after N seconds）
- * - stdout 与 stderr 合并返回（Pi createLocalShellOperations L126-127：两路都进输出）
- * - 输出截断保留末尾（Pi 保留最后 N 行，truncate.ts DEFAULT_MAX_LINES=2000 / DEFAULT_MAX_BYTES=50KB，L11-12）
+ * Mechanisms aligned with Pi:
+ * - parameters schema (Pi bashSchema L11-14): command / timeout (seconds, optional)
+ * - timeout validation (Pi L41-49: finite positive number, max MAX_TIMEOUT_SECONDS=2147483.647 seconds, bash.ts L8)
+ * - non-zero exit code throws (Pi harness L152-154: Command exited with code X), and the Chapter 01 pipeline turns it into an error toolResult
+ * - timeout throws (Pi L146-150: Command timed out after N seconds)
+ * - stdout and stderr returned merged (Pi createLocalShellOperations L126-127: both streams go into the output)
+ * - output truncation keeps the tail (Pi keeps the last N lines, truncate.ts DEFAULT_MAX_LINES=2000 / DEFAULT_MAX_BYTES=50KB, L11-12)
  *
- * 教学剪裁：
- * - 工具不设防（Pi 同款：权限策略在扩展，permission-gate 在 execute 前拦截，本工具执行任意命令）
- * - onUpdate 流式输出（Pi BASH_UPDATE_THROTTLE_MS 100ms 节流，L74-105）不教
- * - 截断后的完整输出落盘（Pi fullOutputPath 临时文件，L130-141）不教，只给截断提示
- * - 进程树管理（Pi killProcessTree/trackDetachedChildPid）、命令前缀、PI_* 环境变量注入不教
+ * Trimmed for teaching:
+ * - the tool has no safeguards (same as Pi: the permission policy lives in an extension, permission-gate intercepts before execute, this tool runs any command)
+ * - onUpdate streaming output (Pi BASH_UPDATE_THROTTLE_MS 100ms throttle, L74-105) not covered
+ * - persisting the full output after truncation (Pi fullOutputPath temp file, L130-141) not covered, only a truncation hint is given
+ * - process tree management (Pi killProcessTree/trackDetachedChildPid), command prefixes, PI_* env var injection not covered
  */
 import { spawn } from "node:child_process";
 import type { Tool } from "../../../00-minimal-llm-call/src/index.ts";
 
-/** 输出截断上限（教学自取 64KB；Pi DEFAULT_MAX_BYTES=50KB，truncate.ts L12）。 */
+/** Output truncation limit (64KB chosen for teaching; Pi DEFAULT_MAX_BYTES=50KB, truncate.ts L12). */
 export const BASH_MAX_BYTES = 64 * 1024;
-/** 超时上限（Pi MAX_TIMEOUT_SECONDS L8 = 2_147_483_647 / 1000 = 2147483.647，教学取整）。 */
+/** Timeout limit (Pi MAX_TIMEOUT_SECONDS L8 = 2_147_483_647 / 1000 = 2147483.647, rounded for teaching). */
 const MAX_TIMEOUT_SECONDS = 2_147_483;
 
-/** 创建 bash 工具（Pi createBashTool，harness/tools/bash.ts）。 */
+/** Create the bash tool (Pi createBashTool, harness/tools/bash.ts). */
 export function createBashTool(cwd: string): Tool<{ command: string; timeout?: number }> {
   return {
     name: "bash",
@@ -93,7 +93,7 @@ export function createBashTool(cwd: string): Tool<{ command: string; timeout?: n
   };
 }
 
-/** 校验 timeout（Pi validateTimeout L41-49）。 */
+/** Validate timeout (Pi validateTimeout L41-49). */
 function validateTimeout(timeout: number | undefined): void {
   if (timeout === undefined) return;
   if (!Number.isFinite(timeout) || timeout <= 0) {

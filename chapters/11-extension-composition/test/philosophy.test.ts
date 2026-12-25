@@ -1,9 +1,9 @@
 /**
- * 11 章测试：三个案例（permission-gate / plan-mode / subagent）的纯函数与集成。
- * 核心断言：三个工作流全部走 10 章 Extension Runtime，循环与 Agent 零改动；
- * plan-mode 的 /plan 经 10 章 ctx.setActiveTools 动作对 running Agent 立即生效
- * （provider 可见工具列表变化，不重建 Agent）；subagent 的 child 失败走 isError。
- * 流式 mock LLM 驱动（离线）。
+ * Chapter 11 tests: pure functions and integration for the three case studies (permission-gate / plan-mode / subagent).
+ * Core assertion: all three workflows go through the Chapter 10 Extension Runtime, with zero changes to the loop and the Agent;
+ * plan-mode's /plan takes effect on the running Agent immediately via the Chapter 10 ctx.setActiveTools action
+ * (the provider-visible tool list changes without rebuilding the Agent); a subagent child failure goes down the isError path.
+ * Driven by a streaming mock LLM (offline).
  */
 import { describe, expect, it } from "vitest";
 import { tmpdir } from "node:os";
@@ -20,14 +20,14 @@ import planMode, { isSafeCommand } from "../src/plan-mode.ts";
 import subagent from "../src/subagent.ts";
 import { createBashTool } from "../src/bash-tool.ts";
 
-/** 演示环境工具集（真实存在的工具名：内置 bash/calculator + 注册 subagent）。 */
+/** Demo environment tool set (tool names that actually exist: built-in bash/calculator + the registered subagent). */
 const DEMO_ACTIVE_TOOLS = ["bash", "calculator", "subagent"];
 
-/** 流式 mock LLM：步骤用尽后重复最后一步；记录每轮请求的 provider 可见工具名与末条消息文本。 */
+/** Streaming mock LLM: repeats the last step once the steps run out; records each round's provider-visible tool names and last message text. */
 class ScriptedLlm implements LLMAdapter {
   private steps: (AssistantMessageEvent[])[];
   private next = 0;
-  /** 每轮 complete 请求的快照（setActiveTools 全链路与 context 注入的验证依据）。 */
+  /** Snapshot of each round's complete request (the basis for verifying the full setActiveTools pipeline and context injection). */
   calls: { tools: string[]; lastMessage?: string }[] = [];
 
   constructor(steps: (AssistantMessageEvent[])[]) {
@@ -45,7 +45,7 @@ class ScriptedLlm implements LLMAdapter {
   }
 }
 
-/** 流式 mock LLM：complete 直接抛错（child provider failure 用）。 */
+/** Streaming mock LLM: complete throws immediately (used for child provider failure). */
 class ThrowingLlm implements LLMAdapter {
   async *complete(): AsyncIterable<AssistantMessageEvent> {
     throw new Error("child failed");
@@ -72,7 +72,7 @@ function toolStream(calls: { id: string; name: string; args: Record<string, unkn
   ];
 }
 
-/** 教学 fixture 工具工厂：read/write 占位（只出现在测试；11 章不做真编码工具，12 章才做）。 */
+/** Teaching fixture tool factory: read/write placeholders (test-only; Chapter 11 does not build real coding tools, Chapter 12 does). */
 function fixturesFactory(): ExtensionFactory {
   return (pi) => {
     pi.registerTool({
@@ -94,12 +94,12 @@ function fixturesFactory(): ExtensionFactory {
   };
 }
 
-/** plan-mode 测试包装：禁用 write_fixture（Pi 硬编码 PLAN_MODE_DISABLED_TOOLS 的 fixture 注入形）。 */
+/** plan-mode test wrapper: disables write_fixture (the fixture-injected form of Pi's hardcoded PLAN_MODE_DISABLED_TOOLS). */
 function planModeWithFixtures(): ExtensionFactory {
   return (pi) => planMode(pi, { disabledToolNames: ["write_fixture"] });
 }
 
-/** 建 runner 并加载工厂（activeTools 默认演示工具集）。 */
+/** Creates a runner and loads the factories (activeTools defaults to the demo tool set). */
 async function makeRunner(factories: ExtensionFactory[]): Promise<ExtensionRunner> {
   const config: RuntimeConfig = { model: "m", activeTools: [...DEMO_ACTIVE_TOOLS] };
   const runner = new ExtensionRunner({ cwd: tmpdir(), config, session: new TreeSession() });
@@ -107,7 +107,7 @@ async function makeRunner(factories: ExtensionFactory[]): Promise<ExtensionRunne
   return runner;
 }
 
-/** 组装：07 Agent + 完整工具宇宙 + bindToolRuntime 绑定 + 扩展钩子（三个案例统一的组装层）。 */
+/** Assembly: 07 Agent + full tool universe + bindToolRuntime binding + extension hooks (the shared assembly layer for the three case studies). */
 function makeBoundAgent(runner: ExtensionRunner, builtins: Tool[], llm: LLMAdapter): Agent {
   const allTools = [...builtins, ...runner.getRegisteredTools()];
   const agent = new Agent({
@@ -137,8 +137,8 @@ describe("permission-gate (Chapter 11 case 1, No permission popups → extension
   it("pure function: decision (no UI → deny by default; allow simulates user confirmation; safe commands pass)", () => {
     expect(decidePermission("rm -rf /tmp/x", false)).toMatchObject({ block: true });
     expect(decidePermission("rm -rf /tmp/x", false).reason).toContain("dangerous command");
-    expect(decidePermission("rm -rf /tmp/x", true)).toEqual({ block: false }); // 用户允许
-    expect(decidePermission("echo hello", false)).toEqual({ block: false }); // 安全命令
+    expect(decidePermission("rm -rf /tmp/x", true)).toEqual({ block: false }); // user allowed
+    expect(decidePermission("echo hello", false)).toEqual({ block: false }); // safe command
   });
 
   it("integration: a dangerous bash command becomes an error result (full Intercept chain), a safe command really runs", async () => {
@@ -154,7 +154,7 @@ describe("permission-gate (Chapter 11 case 1, No permission popups → extension
       config: { model: "m", ...createExtensionAwareConfig(runner) },
     });
     await agent.prompt("Run");
-    // 拦截证明 = reason 文本：若 execute 真发生过，结果会是 rm 的 stderr 而非拦截原因
+    // Proof of interception = the reason text: had execute actually run, the result would be rm's stderr rather than the block reason
     const rmResult = agent.state.messages.find((m) => m.role === "toolResult" && m.toolName === "bash" && m.text?.includes("dangerous command"));
     expect(rmResult?.isError).toBe(true);
     const echoResult = agent.state.messages.find((m) => m.role === "toolResult" && m.toolName === "bash" && m.text === "hello");
@@ -169,7 +169,7 @@ describe("plan-mode (Chapter 11 case 2, No plan mode → extension)", () => {
     expect(isSafeCommand("echo hello")).toBe(true);
     expect(isSafeCommand("rm file.txt")).toBe(false);
     expect(isSafeCommand("mv a b")).toBe(false);
-    expect(isSafeCommand("ls > out.txt")).toBe(false); // 重定向
+    expect(isSafeCommand("ls > out.txt")).toBe(false); // redirection
     expect(isSafeCommand("git add .")).toBe(false);
   });
 
@@ -178,23 +178,23 @@ describe("plan-mode (Chapter 11 case 2, No plan mode → extension)", () => {
     const runner = new ExtensionRunner({ cwd: tmpdir(), config, session: new TreeSession() });
     await runner.load([subagent, fixturesFactory(), planModeWithFixtures()]);
 
-    // 1-2. 构造 running Agent（工具快照 = 全部 5 个），初始 provider 可见 read + write
+    // 1-2. Construct the running Agent (tool snapshot = all 5); initially the provider sees read + write
     const llm = new ScriptedLlm([textStream("initial turn"), textStream("read-only turn"), textStream("restored turn")]);
     const agent = makeBoundAgent(runner, [createBashTool(), createCalculatorTool()], llm);
     await agent.prompt("Initial");
     expect(llm.calls[0].tools).toEqual(["bash", "calculator", "subagent", "read_fixture", "write_fixture"]);
 
-    // 3-4. /plan：不重建 Agent，动作经 ctx.setActiveTools 写 running agent.state.tools
+    // 3-4. /plan: without rebuilding the Agent, the action writes the running agent.state.tools via ctx.setActiveTools
     await runner.runCommand("plan");
     expect(agent.state.tools.map((t) => (t as Tool).name)).toEqual(["bash", "calculator", "subagent", "read_fixture"]);
-    expect(config.activeTools).toEqual(["bash", "calculator", "subagent", "read_fixture"]); // 配置同步
+    expect(config.activeTools).toEqual(["bash", "calculator", "subagent", "read_fixture"]); // config synced
 
-    // 5-7. 下一次 provider call：write_fixture 消失、PLAN MODE context 注入存在
+    // 5-7. Next provider call: write_fixture is gone and the PLAN MODE context injection is present
     await agent.prompt("Read-only exploration");
     expect(llm.calls[1].tools).toEqual(["bash", "calculator", "subagent", "read_fixture"]);
     expect(llm.calls[1].lastMessage).toContain("[PLAN MODE ACTIVE]");
 
-    // 8-10. /plan 退出：进入前工具集完整恢复，下一次 provider call 看到 write_fixture 回归
+    // 8-10. Exit /plan: the pre-entry tool set is fully restored, and the next provider call sees write_fixture again
     await runner.runCommand("plan");
     expect(agent.state.tools.map((t) => (t as Tool).name)).toEqual(["bash", "calculator", "subagent", "read_fixture", "write_fixture"]);
     await agent.prompt("Restore");
@@ -207,18 +207,18 @@ describe("plan-mode (Chapter 11 case 2, No plan mode → extension)", () => {
       runner,
       [createBashTool(), createCalculatorTool()],
       new ScriptedLlm([
-        toolStream([{ id: "c1", name: "bash", args: { command: "rm file.txt" } }]), // 非白名单 → 拦
-        toolStream([{ id: "c2", name: "bash", args: { command: "echo ok" } }]), // 白名单 → 放行
+        toolStream([{ id: "c1", name: "bash", args: { command: "rm file.txt" } }]), // not allowlisted → blocked
+        toolStream([{ id: "c2", name: "bash", args: { command: "echo ok" } }]), // allowlisted → allowed
         textStream("done"),
       ]),
     );
-    await runner.runCommand("plan"); // 先构造 Agent 后 /plan（与 demo 同序）
+    await runner.runCommand("plan"); // construct the Agent first, then /plan (same order as the demo)
     await agent.prompt("Explore");
     const blocked = agent.state.messages.find((m) => m.role === "toolResult" && m.toolName === "bash" && m.text?.includes("allowlist"));
     expect(blocked?.isError).toBe(true);
     expect(agent.state.messages.some((m) => m.role === "toolResult" && m.toolName === "bash" && m.text === "ok")).toBe(true);
 
-    // /plan 关闭：同一 Agent 的工具集恢复（不重建）
+    // /plan off: the same Agent's tool set is restored (no rebuild)
     await runner.runCommand("plan");
     expect(agent.state.tools.map((t) => (t as Tool).name)).toEqual(DEMO_ACTIVE_TOOLS);
   });
@@ -226,7 +226,7 @@ describe("plan-mode (Chapter 11 case 2, No plan mode → extension)", () => {
   it("Inject: after /plan is enabled, context gets a read-only hint ([PLAN MODE ACTIVE])", async () => {
     const runner = await makeRunner([planMode]);
     const ctx = runner.createContext();
-    expect(await runner.emitContext([{ role: "user", text: "Task" }])).toHaveLength(1); // 未开启不注入
+    expect(await runner.emitContext([{ role: "user", text: "Task" }])).toHaveLength(1); // no injection when not enabled
     await runner.runCommand("plan", ctx);
     const out = await runner.emitContext([{ role: "user", text: "Task" }]);
     expect(out.at(-1)?.text).toContain("[PLAN MODE ACTIVE]");
@@ -250,14 +250,14 @@ describe("subagent (Chapter 11 case 3, No sub-agents → extension)", () => {
     });
     await agent.prompt("Delegate");
 
-    // 父历史 = user → assistant(tool call) → toolResult → assistant（子内部消息一条都不进父历史）
+    // Parent history = user → assistant(tool call) → toolResult → assistant (not a single child-internal message enters the parent history)
     expect(agent.state.messages.map((m) => m.role)).toEqual(["user", "assistant", "toolResult", "assistant"]);
     const result = agent.state.messages.find((m) => m.role === "toolResult" && m.toolName === "subagent");
     expect(result?.isError).toBe(false);
     expect(result?.text).toContain("Sub-agent reply: Subtask done");
-    // 隔离证据：父只能经 ToolResult 看到子 agent 最终回答，子历史只有计数投影
+    // Isolation evidence: the parent sees the sub-agent's final answer only via the ToolResult; the child history appears only as a count projection
     expect(agent.state.messages.filter((m) => m.text?.includes("Subtask done"))).toHaveLength(1);
-    expect(result?.details).toMatchObject({ subMessages: 2 }); // 子侧：task + assistant 回复
+    expect(result?.details).toMatchObject({ subMessages: 2 }); // child side: task + assistant reply
   });
 
   it("child failure: the sub LLM throws → the parent receives an isError ToolResult (Pi exitCode/stopReason → isError; teaching version via Chapter 07 errorMessage + throw), the parent continues", async () => {
@@ -279,7 +279,7 @@ describe("subagent (Chapter 11 case 3, No sub-agents → extension)", () => {
     expect(result?.isError).toBe(true);
     expect(result?.text).toContain("sub-agent failed");
     expect(result?.text).toContain("child failed");
-    // 父 loop 收到错误结果后仍继续下一轮
+    // The parent loop still continues to the next round after receiving the error result
     expect(agent.state.messages.at(-1)).toMatchObject({ role: "assistant", text: "Main continues" });
   });
 
@@ -321,7 +321,7 @@ describe("subagent (Chapter 11 case 3, No sub-agents → extension)", () => {
     const texts = results.map((r) => r.text);
     expect(texts.some((t) => t?.includes("A result"))).toBe(true);
     expect(texts.some((t) => t?.includes("B result"))).toBe(true);
-    // 互不污染：每个结果只含自己子 agent 的回复
+    // No cross-contamination: each result contains only its own sub-agent's reply
     expect(texts.filter((t) => t?.includes("A result"))[0]).not.toContain("B result");
     expect(texts.filter((t) => t?.includes("B result"))[0]).not.toContain("A result");
     expect(agent.state.messages.at(-1)).toMatchObject({ role: "assistant", text: "All done" });
@@ -337,27 +337,27 @@ describe("extension composition (three cases coexisting)", () => {
     } as RuntimeConfig;
     const runner = new ExtensionRunner({ cwd: tmpdir(), config, session: new TreeSession() });
     await runner.load([permissionGate, planMode, subagent]);
-    // 先构造 + 绑定，再 /plan：与 demo 同序，锁定「运行中切换」语义
+    // Construct + bind first, then /plan: same order as the demo, locking in the "switch while running" semantics
     const agent = makeBoundAgent(
       runner,
       [createBashTool(), createCalculatorTool()],
       new ScriptedLlm([
-        toolStream([{ id: "c1", name: "bash", args: { command: "rm -rf /tmp/lpia-11-x" } }]), // permission-gate 拦（plan 也拦，先到先得）
-        toolStream([{ id: "c2", name: "bash", args: { command: "echo safe" } }]), // plan 白名单放行
-        toolStream([{ id: "c3", name: "subagent", args: { task: "Subtask" } }]), // subagent 委托
+        toolStream([{ id: "c1", name: "bash", args: { command: "rm -rf /tmp/lpia-11-x" } }]), // blocked by permission-gate (plan would block it too; first come, first served)
+        toolStream([{ id: "c2", name: "bash", args: { command: "echo safe" } }]), // allowed by the plan allowlist
+        toolStream([{ id: "c3", name: "subagent", args: { task: "Subtask" } }]), // subagent delegation
         textStream("All done"),
       ]),
     );
     await runner.runCommand("plan");
     await agent.prompt("Run");
     const msgs = agent.state.messages;
-    // permission-gate 拦截优先命中（first-block 短路）
+    // permission-gate interception wins first (first-block short-circuit)
     expect(msgs.some((m) => m.role === "toolResult" && m.toolName === "bash" && m.isError && m.text?.includes("dangerous command"))).toBe(true);
-    // plan 白名单放行
+    // allowed by the plan allowlist
     expect(msgs.some((m) => m.role === "toolResult" && m.toolName === "bash" && m.text === "safe")).toBe(true);
-    // subagent 委托成功
+    // subagent delegation succeeds
     expect(msgs.some((m) => m.role === "toolResult" && m.toolName === "subagent" && m.text?.includes("Sub done"))).toBe(true);
-    // 收尾断言：末条 assistant 正常（循环未被任何扩展破坏）
+    // Wrap-up assertion: the last assistant message is normal (the loop was not broken by any extension)
     expect(msgs.at(-1)).toMatchObject({ role: "assistant", text: "All done" });
   });
 });

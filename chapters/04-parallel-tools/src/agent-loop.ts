@@ -1,17 +1,17 @@
 /**
- * 04 章增量：Parallel Tool Execution。
+ * Chapter 04 increment: Parallel Tool Execution.
  *
- * 相对 03 章的变化（全部锚定 Pi）：
- * - 工具批次执行模式：config.toolExecution 默认 "parallel"（Pi types.ts L266-268），
- *   分流判定 executeToolCalls L411-426：显式 sequential 或任一工具 executionMode="sequential" → 串行
- * - **两阶段并行** executeToolCallsParallel（L489-554）：
- *   阶段 1 逐个 prepare（串行，立即失败先收尾，L499-538）
- *   阶段 2 并发执行（thunk + Promise.all，L540-542）
- * - **Ordered Concurrency**：tool_execution_end 按完成顺序发（thunk 内），
- *   toolResult 消息按 assistant 源顺序生成（ordered 遍历）——Pi 的双顺序协议
- * - 批终止延续：并行下同样整批全部 terminate 才停（L550-553）
+ * Changes relative to Chapter 03 (all anchored to Pi):
+ * - Tool batch execution mode: config.toolExecution defaults to "parallel" (Pi types.ts L266-268),
+ *   dispatch decision in executeToolCalls L411-426: explicit sequential, or any tool with executionMode="sequential" → sequential
+ * - **Two-phase parallelism** executeToolCallsParallel (L489-554):
+ *   phase 1 prepares one by one (serially, immediate failures finalized first, L499-538)
+ *   phase 2 executes concurrently (thunk + Promise.all, L540-542)
+ * - **Ordered Concurrency**: tool_execution_end is emitted in completion order (inside the thunk),
+ *   toolResult messages are generated in assistant source order (ordered traversal) - Pi's dual-ordering protocol
+ * - Batch termination continuation: in parallel mode too, the loop stops only if the entire batch terminates (L550-553)
  *
- * 剪裁（章节归属）：steering/follow-up→05、变换/停止钩子→06。
+ * Trimmed (chapter ownership): steering/follow-up → 05, transform/stop hooks → 06.
  */
 import { EventStream, type LLMAdapter } from "../../00-minimal-llm-call/src/index.ts";
 import type { AgentContext, AgentEvent, AgentLoopConfig, AssistantMessage, AssistantMessageEvent, Message, ToolCall } from "../../00-minimal-llm-call/src/index.ts";
@@ -25,10 +25,10 @@ import {
   type ToolResultMessage,
 } from "./tool-runtime.ts";
 
-/** 事件输出（同前章）。 */
+/** Event emitter (same as the previous chapter). */
 export type AgentEventSink = (event: AgentEvent) => Promise<void> | void;
 
-/** 顶层入口：EventStream 封装（同 02/03 章）。 */
+/** Top-level entry point: EventStream wrapper (same as Chapters 02/03). */
 export function agentLoop(
   prompts: Message[],
   context: AgentContext,
@@ -53,7 +53,7 @@ export function agentLoop(
   return stream;
 }
 
-/** 启动一次 agent run（同前章）。 */
+/** Start an agent run (same as the previous chapter). */
 export async function runAgentLoop(
   prompts: Message[],
   context: AgentContext,
@@ -62,7 +62,7 @@ export async function runAgentLoop(
   emit: AgentEventSink,
   signal?: AbortSignal,
 ): Promise<Message[]> {
-  // 空 prompts 守卫——继续请用 runAgentLoopContinue（Pi L120-143），空数组会让 LLM 无提示续写或 400
+  // Empty prompts guard - to continue, use runAgentLoopContinue (Pi L120-143); an empty array would make the LLM continue without a prompt or return 400
   if (prompts.length === 0) {
     throw new Error("prompts must not be empty: to continue an existing session use continue semantics (Chapter 07 runAgentLoopContinue)");
   }
@@ -75,7 +75,7 @@ export async function runAgentLoop(
   await emit({ type: "agent_start" });
   await emit({ type: "turn_start" });
   for (const prompt of prompts) {
-    // 快照：message 事件 payload 统一浅拷贝，消费者改动不影响内部 history
+    // Snapshot: message event payloads are always shallow copies, so consumer mutations don't affect the internal history
     await emit({ type: "message_start", message: { ...prompt } });
     await emit({ type: "message_end", message: { ...prompt } });
   }
@@ -84,7 +84,7 @@ export async function runAgentLoop(
   return newMessages;
 }
 
-/** 主循环：单层循环（Pi 内层 L174-260，剪裁 steering）。 */
+/** Main loop: a single-level loop (Pi inner loop L174-260, steering trimmed). */
 async function runLoop(
   context: AgentContext,
   newMessages: Message[],
@@ -94,7 +94,7 @@ async function runLoop(
   signal?: AbortSignal,
 ): Promise<void> {
   let hasMoreToolCalls = true;
-  let firstTurn = true;  // Pi L175-179：首轮 turn_start 由 runAgentLoop 发出
+  let firstTurn = true;  // Pi L175-179: the first turn_start is emitted by runAgentLoop
 
   while (hasMoreToolCalls) {
     if (firstTurn) {
@@ -121,19 +121,19 @@ async function runLoop(
         for (const toolCall of toolCalls) {
           toolResults.push(await truncatedToolResult(toolCall, emit));
         }
-        // Pi L216：截断批 terminate=false → 继续循环，模型基于错误结果重发完整参数
+        // Pi L216: a truncated batch has terminate=false → keep looping; the model resends complete arguments based on the error result
         hasMoreToolCalls = true;
       } else {
-        // 分流：Pi executeToolCalls L411-426
+        // Dispatch: Pi executeToolCalls L411-426
         const executed = await executeToolCalls(context, assistantMessage, toolCalls, config, emit, signal);
         for (const result of executed) {
-          toolResults.push(result.message); // Pi L216-221：工具结果进入 toolResults（统一写入 + turn_end 携带）
+          toolResults.push(result.message); // Pi L216-221: tool results go into toolResults (written uniformly + carried by turn_end)
         }
-        // 批终止：整批全部 terminate 才停（L550-553）
+        // Batch termination: stop only if the entire batch terminates (L550-553)
         hasMoreToolCalls = !shouldTerminateToolBatch(executed);
       }
     }
-    // 统一写入历史（Pi L218-221）：正常执行与截断保护的结果都进 context/newMessages
+    // Write to history uniformly (Pi L218-221): results from both normal execution and truncation protection go into context/newMessages
     for (const result of toolResults) {
       context.messages.push(result);
       newMessages.push(result);
@@ -146,8 +146,8 @@ async function runLoop(
 }
 
 /**
- * 工具批次执行：分流（Pi L411-426）。
- * 显式 sequential，或批次中任一工具的 executionMode === "sequential" → 串行；否则并行（默认）。
+ * Tool batch execution: dispatch (Pi L411-426).
+ * Explicit sequential, or any tool in the batch with executionMode === "sequential" → sequential; otherwise parallel (the default).
  */
 async function executeToolCalls(
   context: AgentContext,
@@ -166,7 +166,7 @@ async function executeToolCalls(
   return executeToolCallsParallel(context, assistantMessage, toolCalls, config, emit, signal);
 }
 
-/** 串行路径（Pi L433-487）：逐个 prepare → 执行 → 消息，立即失败就地收尾。 */
+/** Sequential path (Pi L433-487): prepare → execute → message one by one; immediate failures are finalized in place. */
 async function executeToolCallsSequential(
   context: AgentContext,
   assistantMessage: AssistantMessage,
@@ -179,7 +179,7 @@ async function executeToolCallsSequential(
   for (const toolCall of toolCalls) {
     const prepared = await prepareToolCall(context, assistantMessage, toolCall, config, emit, signal);
     if (prepared.kind === "immediate") {
-      // Pi 串行 L472-474：end 已由 immediate 发，消息事件随执行顺序立即发
+      // Pi sequential L472-474: end was already emitted by the immediate outcome; the message event is emitted right away in execution order
       await emit({ type: "message_start", message: { ...prepared.message } });
       await emit({ type: "message_end", message: { ...prepared.message } });
       results.push({ message: prepared.message, terminate: prepared.terminate });
@@ -187,7 +187,7 @@ async function executeToolCallsSequential(
       const finalized = await executeAndFinalize(prepared, config, emit, context, assistantMessage, signal);
       results.push(await emitToolResultMessage(finalized, emit));
     }
-    // Pi L478-480：abort 后 break，不再执行剩余工具
+    // Pi L478-480: break after an abort; the remaining tools are not executed
     if (signal?.aborted) {
       break;
     }
@@ -196,11 +196,11 @@ async function executeToolCallsSequential(
 }
 
 /**
- * 并行路径（Pi L489-554）。
- * 阶段 1：逐个 prepare（串行，L499-538），立即失败就地收尾进 entries；
- * 阶段 2：已备好的包装为 thunk，Promise.all 并发执行（L540-542），
- *         tool_execution_end 在 thunk 内按完成顺序发（L532）；
- * 收尾：按 assistant 源顺序生成 toolResult 消息（L543-548）——Ordered Concurrency。
+ * Parallel path (Pi L489-554).
+ * Phase 1: prepare one by one (serially, L499-538); immediate failures are finalized in place into entries;
+ * Phase 2: prepared calls are wrapped as thunks and executed concurrently with Promise.all (L540-542),
+ *         tool_execution_end is emitted inside the thunk in completion order (L532);
+ * Finalization: toolResult messages are generated in assistant source order (L543-548) - Ordered Concurrency.
  */
 async function executeToolCallsParallel(
   context: AgentContext,
@@ -210,7 +210,7 @@ async function executeToolCallsParallel(
   emit: AgentEventSink,
   signal?: AbortSignal,
 ): Promise<ToolResultMessage[]> {
-  // 阶段 1：prepare 串行
+  // Phase 1: prepare serially
   const entries: ({ kind: "immediate"; message: Message; terminate: boolean } | (() => Promise<FinalizedToolOutcome>))[] = [];
   for (const toolCall of toolCalls) {
     const prepared = await prepareToolCall(context, assistantMessage, toolCall, config, emit, signal);
@@ -219,23 +219,23 @@ async function executeToolCallsParallel(
     } else {
       entries.push(() => executeAndFinalize(prepared, config, emit, context, assistantMessage, signal));
     }
-    // Pi L516-518/L535-537：abort 后 break，不再 prepare 剩余工具
+    // Pi L516-518/L535-537: break after an abort; the remaining tools are not prepared
     if (signal?.aborted) {
       break;
     }
   }
 
-  // 阶段 2：并发执行 thunk（immediate entry 原地 resolve 为 null，位置保持与 entries 一致）
+  // Phase 2: run the thunks concurrently (immediate entries resolve to null in place, keeping positions aligned with entries)
   const ordered = await Promise.all(
     entries.map((entry) => (typeof entry === "function" ? entry() : Promise.resolve(null))),
   );
 
-  // 收尾：按 assistant 源顺序生成消息（消息顺序 ≠ 完成顺序）
+  // Finalization: generate messages in assistant source order (message order ≠ completion order)
   const results: ToolResultMessage[] = [];
   for (let i = 0; i < entries.length; i++) {
     const entry = entries[i];
     if (typeof entry !== "function") {
-      // immediate：消息事件按源序在收尾统一发（Pi L543-548，与正常结果同序）
+      // immediate: message events are emitted together in source order at finalization (Pi L543-548, in the same order as normal results)
       await emit({ type: "message_start", message: { ...entry.message } });
       await emit({ type: "message_end", message: { ...entry.message } });
       results.push({ message: entry.message, terminate: entry.terminate });
@@ -246,12 +246,12 @@ async function executeToolCallsParallel(
   return results;
 }
 
-/** 批终止判定（Pi L582-584）：整批全部 terminate 才停。 */
+/** Batch termination check (Pi L582-584): stop only if the entire batch terminates. */
 function shouldTerminateToolBatch(results: ToolResultMessage[]): boolean {
   return results.length > 0 && results.every((r) => r.terminate === true);
 }
 
-/** 流式 assistant 响应（同前章，Pi L281-372）。 */
+/** Streaming assistant response (same as the previous chapter, Pi L281-372). */
 async function streamAssistantResponse(
   context: AgentContext,
   config: AgentLoopConfig,
@@ -298,7 +298,7 @@ async function streamAssistantResponse(
           context.messages.push(finalMessage);
           await emit({ type: "message_start", message: { ...finalMessage } });
         }
-        await emit({ type: "message_end", message: { ...finalMessage } });  // 快照：message 事件 payload 统一浅拷贝
+        await emit({ type: "message_end", message: { ...finalMessage } });  // snapshot: message event payloads are always shallow copies
         return finalMessage;
       }
     }
@@ -307,9 +307,9 @@ async function streamAssistantResponse(
   throw new Error("LLM stream did not end with a done event");
 }
 
-/** 截断保护的错误结果（同前章）。 */
+/** Error results for truncation protection (same as the previous chapter). */
 async function truncatedToolResult(toolCall: ToolCall, emit: AgentEventSink): Promise<Message> {
-  // Pi L387-392：tool_execution_start 携带原始参数
+  // Pi L387-392: tool_execution_start carries the raw arguments
   await emit({ type: "tool_execution_start", toolCallId: toolCall.id, toolName: toolCall.name, args: toolCall.arguments });
   const message: Message = {
     role: "toolResult",
@@ -318,7 +318,7 @@ async function truncatedToolResult(toolCall: ToolCall, emit: AgentEventSink): Pr
     text: `Tool call "${toolCall.name}" was not executed: the response hit the output token limit, so its arguments may be truncated. Re-issue the tool call with complete arguments.`,
     isError: true,
   };
-  // Pi L400-403：tool_execution_end + 消息事件（浅拷贝，消费者改动不污染内部历史）
+  // Pi L400-403: tool_execution_end + message event (shallow copy, so consumer mutations don't pollute the internal history)
   await emit({ type: "tool_execution_end", toolCallId: toolCall.id, toolName: toolCall.name, result: { content: message.text ?? "" }, isError: true });
   await emit({ type: "message_start", message: { ...message } });
   await emit({ type: "message_end", message: { ...message } });

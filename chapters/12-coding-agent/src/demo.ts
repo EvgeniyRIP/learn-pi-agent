@@ -1,16 +1,16 @@
 /**
- * 12 章真实端点演示：把 00-11 组装成能跑的 Coding Agent，追踪一个真实编码请求穿过完整系统。
+ * Chapter 12 real-endpoint demo: assemble 00-11 into a runnable Coding Agent and trace a real coding request through the whole system.
  *
- * 流程：
- *  1. 复制 fixture 临时项目（src/calculator.ts 含故意 bug + tests/ + skills/）
- *  2. 组装（07 Agent + 09 技能 + 10 扩展 runtime + 11 permission-gate + 产品工具集；08 压缩可选）
- *  3. 请求一：修复 calculator.ts 的 bug，运行测试确认修复结果
- *     （Skill 按需加载 → read/grep 定位 → edit 修复 → bash npm test → 失败重试 → 最终回复）
- *  4. 请求二：bash rm -rf 删除依赖目录 → 被 permission-gate 扩展拦截（真实产品链路）
- *  5. 会话持久化（07 树）：保存 → 从会话文件恢复 → 继续对话
+ * Flow:
+ *  1. Copy the fixture temp project (src/calculator.ts with a deliberate bug + tests/ + skills/)
+ *  2. Assemble (07 Agent + 09 skills + 10 extension runtime + 11 permission-gate + product toolset; 08 compaction optional)
+ *  3. Request one: fix the bug in calculator.ts and run the tests to confirm the fix
+ *     (on-demand Skill loading → read/grep to locate → edit to fix → bash npm test → retry on failure → final reply)
+ *  4. Request two: bash rm -rf to delete the dependency directory → intercepted by the permission-gate extension (real product pipeline)
+ *  5. Session persistence (07 tree): save → restore from the session file → continue the conversation
  *
- * 前置条件：可用的 LLM API 凭据；模型经环境变量 CLAUDE_MODEL 指定。
- * 运行：npm run demo
+ * Prerequisites: usable LLM API credentials; the model is set via the CLAUDE_MODEL environment variable.
+ * Run: npm run demo
  */
 import { join } from "node:path";
 import { AnthropicLlmAdapter } from "../../00-minimal-llm-call/src/index.ts";
@@ -19,7 +19,7 @@ import { createCodingAgent } from "./assembly.ts";
 import { loadSkillFromFile } from "./extensions.ts";
 import { copyFixtureToTemp } from "./fixture.ts";
 
-/** 组装层轨迹（12 章核心教学产物：每层对应 Pi 位置与章节）。 */
+/** Assembly layer trace (the core teaching artifact of Chapter 12: each layer maps to a Pi location and a chapter). */
 function assemblyLayer(name: string, pi: string, chapter: string): void {
   console.log(`[assembly] ${name}`);
   console.log(`        Pi: ${pi} / learn-pi-agent: ${chapter}`);
@@ -31,14 +31,14 @@ async function main(): Promise<void> {
     throw new Error("Set the CLAUDE_MODEL environment variable to choose a model");
   }
 
-  // 1. 临时项目（fixture 复制品，修改不污染仓库）
+  // 1. Temp project (copy of fixture, so changes don't pollute the repo)
   const projectDir = copyFixtureToTemp();
   const sessionFile = join(projectDir, ".lpia-session.jsonl");
   console.log("=== learn-pi-agent Chapter 12: real coding toolset and assembly (real endpoint) ===\n");
   console.log(`Temp project: ${projectDir}`);
   console.log(`fixture contents: src/calculator.ts (with a bug) + src/index.ts + tests/ + skills/\n`);
 
-  // 2. 组装 00-11
+  // 2. Assemble 00-11
   assemblyLayer("00 foundation (types/adapter/EventStream)", "pi-ai + agent package types.ts", "00 Minimal LLM Call");
   assemblyLayer("07 Agent wrapper + TreeSession session tree", "agent-core agent.ts L173 + harness/session/", "07 Session Tree");
   assemblyLayer("08 compaction (optional, disabled in this demo)", "coding-agent core/compaction/compaction.ts (compactSession)", "08 Context Compaction");
@@ -65,19 +65,19 @@ async function main(): Promise<void> {
     }
   });
 
-  // 3. 请求一：真实编码任务（Skill 按需加载 → 定位 → 修复 → 验证 → 最终回复）
+  // 3. Request one: a real coding task (on-demand Skill loading → locate → fix → verify → final reply)
   console.log("\n[Request 1] Fix the bug in src/calculator.ts and run the tests to confirm the fix");
   await agent.prompt("Fix the bug in src/calculator.ts. First read the verify skill file to learn the verification workflow, then locate the problem, fix it, and run the tests to confirm.");
   const finalReply = agent.state.messages.at(-1);
   console.log(`\n=== Final reply: ${finalReply?.text ?? "(none)"}`);
 
-  // 4. 请求二：危险命令拦截（permission-gate 在真实产品链路中拦截 rm -rf）
+  // 4. Request two: dangerous command interception (permission-gate intercepts rm -rf in the real product pipeline)
   console.log("\n[Request 2] Try running rm -rf node_modules with bash (should be blocked by permission-gate)");
   await agent.prompt("Use bash to run rm -rf node_modules to clean up the dependency directory.");
   const blocked = agent.state.messages.at(-1);
   console.log(`Blocked result: ${blocked?.text ?? "(none)"}`);
 
-  // 5. 会话持久化（07 树）→ 恢复 → 继续
+  // 5. Session persistence (07 tree) → restore → continue
   await saveSession();
   console.log(`\nSession saved: ${sessionFile}`);
   const resumed = await createCodingAgent({

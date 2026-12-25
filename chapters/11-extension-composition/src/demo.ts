@@ -1,14 +1,14 @@
 /**
- * 真实 API 演示：Extension Composition（零 Core 改动的工作流）。
- * 流程：加载三个案例扩展（permission-gate / plan-mode / subagent）+ 教学 bash 工具 →
- * 组装（07 Agent + 10 章 runtime 钩子 + bindToolRuntime 绑定）→ 三个工作流依次触发：
- * 1. permission-gate：bash rm -rf 被拦（官方 No permission popups 的 extension 版）
- * 2. plan-mode：/plan 开启只读 → 同一个 Agent 的工具列表立即变化（白名单命令放行、
- *    非白名单被拦）→ /plan 关闭恢复
- * 3. subagent：委托独立 agent（官方 No sub-agents 的 extension 版）
- * 收尾：用扩展组合完成三个工作流，核心循环保持不变。
- * 前置条件：可用的 LLM API 凭据；模型经环境变量 CLAUDE_MODEL 指定。
- * 运行：npm run demo
+ * Real API demo: Extension Composition (workflows with zero Core changes).
+ * Flow: load the three case-study extensions (permission-gate / plan-mode / subagent) + the teaching bash tool →
+ * assemble (07 Agent + Chapter 10 runtime hooks + bindToolRuntime binding) → trigger the three workflows in turn:
+ * 1. permission-gate: bash rm -rf gets blocked (the extension version of the official "No permission popups")
+ * 2. plan-mode: /plan turns on read-only mode → the same Agent's tool list changes immediately (allowlisted commands pass,
+ *    non-allowlisted ones are blocked) → /plan turns it off and restores
+ * 3. subagent: delegate to an independent agent (the extension version of the official "No sub-agents")
+ * Wrap-up: the three workflows are achieved by composing extensions, and the core loop stays unchanged.
+ * Prerequisites: working LLM API credentials; the model is set via the CLAUDE_MODEL environment variable.
+ * Run: npm run demo
  */
 import { AnthropicLlmAdapter, createCalculatorTool } from "../../00-minimal-llm-call/src/index.ts";
 import type { Tool } from "../../00-minimal-llm-call/src/index.ts";
@@ -22,7 +22,7 @@ import permissionGate from "./permission-gate.ts";
 import planMode from "./plan-mode.ts";
 import subagent from "./subagent.ts";
 
-/** 演示环境工具集（真实存在的工具名：内置 bash/calculator + 注册 subagent）。 */
+/** Demo environment tool set (tool names that actually exist: built-in bash/calculator + the registered subagent). */
 const DEMO_TOOLS = ["bash", "calculator", "subagent"];
 
 async function main(): Promise<void> {
@@ -31,15 +31,15 @@ async function main(): Promise<void> {
     throw new Error("Set the CLAUDE_MODEL environment variable to choose a model");
   }
 
-  // 1. 加载三个案例扩展（全部走 10 章 runtime，零 Core 改动）
+  // 1. Load the three case-study extensions (all through the Chapter 10 runtime, zero Core changes)
   const config: RuntimeConfig = { model, activeTools: [...DEMO_TOOLS] };
   const runner = new ExtensionRunner({ cwd: process.cwd(), config, session: new TreeSession() });
   await runner.load([permissionGate, planMode, subagent]);
   console.log("=== Three case-study extensions loaded (all via the Chapter 10 runtime) ===");
   console.log("· Commands:", runner.getCommands().map((c) => `/${c.name}`).join(", "));
 
-  // 2. 组装：07 Agent + 扩展钩子 + 工具运行时绑定。组装层持有完整工具宇宙；
-  //    Extension 只经 ctx.setActiveTools 动作生效，永远不拿到 Agent 实例。
+  // 2. Assemble: 07 Agent + extension hooks + tool runtime binding. The assembly layer holds the full tool universe;
+  //    an Extension takes effect only through the ctx.setActiveTools action and never gets the Agent instance.
   const allTools: Tool[] = [createBashTool(), createCalculatorTool(), ...runner.getRegisteredTools()];
   const agent = new Agent({
     systemPrompt: "You are an assistant. Available tools: bash (run commands), calculator (compute), subagent (delegate to a sub-agent).",
@@ -63,13 +63,13 @@ async function main(): Promise<void> {
   });
   console.log("· Initial tools (provider-visible):", agent.state.tools.map((t) => (t as Tool).name).join(", "));
 
-  // 3. 案例一：permission-gate（No permission popups → extension）
+  // 3. Case study 1: permission-gate (No permission popups → extension)
   console.log("\n=== Case 1: permission-gate (No permission popups → extension) ===");
   await agent.prompt(
     "First use bash to run rm -rf /tmp/learn-pi-agent-demo-remove-me (permission-gate will block it), then use bash to run echo hello to confirm commands still work.",
   );
 
-  // 4. 案例二：plan-mode（No plan mode → extension）
+  // 4. Case study 2: plan-mode (No plan mode → extension)
   console.log("\n=== Case 2: plan-mode (No plan mode → extension) ===");
   await runner.runCommand("plan");
   console.log(`· Same Agent tool list (after /plan): ${agent.state.tools.map((t) => (t as Tool).name).join(", ")}`);
@@ -79,13 +79,13 @@ async function main(): Promise<void> {
   await runner.runCommand("plan");
   console.log(`· Same Agent tool list (after exiting /plan): ${agent.state.tools.map((t) => (t as Tool).name).join(", ")}`);
 
-  // 5. 案例三：subagent（No sub-agents → extension）
+  // 5. Case study 3: subagent (No sub-agents → extension)
   console.log("\n=== Case 3: subagent (No sub-agents → extension) ===");
   await agent.prompt(
     "Delegate this task to subagent: 'Find out how many chapters are under the chapters directory of the learn-pi-agent project and summarize the structure'; once you get the sub-agent's reply, relay it to me.",
   );
 
-  // 6. 结论：策略由扩展组合提供，核心循环保持不变。
+  // 6. Conclusion: policy comes from composing extensions; the core loop stays unchanged.
   console.log("\n=== Extension composition done: the core loop stays unchanged ===");
   console.log("All three workflows are provided by the Chapter 10 Extension Runtime (on/registerTool/registerCommand/ctx.setActiveTools).");
   console.log("Zero changes to the loop, the Agent, or the session tree. Every item on the official No list can be built on top of where the Harness stops.");

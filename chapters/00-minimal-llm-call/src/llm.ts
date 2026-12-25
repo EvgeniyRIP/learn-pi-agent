@@ -1,38 +1,38 @@
 /**
- * 00 章共享基座：LLM 适配器（全链路流式，Pi 形状）。
+ * Chapter 00 shared foundation: the LLM adapter (end-to-end streaming, Pi-shaped).
  *
- * 对应 Pi 的 `StreamFn`（agent 包 types.ts L28-32）——Pi 没有非流式路径：
- * `Models.streamSimple` 恒返回 `AssistantMessageEventStream`，循环统一消费流事件
- * （agent-loop.ts L317-361）。本章接口即按此设计：`complete()` 返回 AsyncIterable 事件流。
+ * Corresponds to Pi's `StreamFn` (agent package types.ts L28-32) - Pi has no non-streaming path:
+ * `Models.streamSimple` always returns an `AssistantMessageEventStream`, and the loop uniformly consumes stream events
+ * (agent-loop.ts L317-361). This chapter's interface follows the same design: `complete()` returns an AsyncIterable event stream.
  *
- * 契约（同 Pi StreamFn 注释）：失败不 throw，编码进流——error 时 `done` 事件的
- * partial 带 `stopReason: "error"` 与 `errorMessage` 文本（pi-ai L439）。
+ * Contract (same as the Pi StreamFn comment): failures do not throw, they are encoded into the stream - on error the `done` event's
+ * partial carries `stopReason: "error"` and an `errorMessage` text (pi-ai L439).
  */
-import "./env.ts"; // 先加载 .env 与默认模型，再读取 CLAUDE_MODEL
+import "./env.ts"; // load .env and the default model first, then read CLAUDE_MODEL
 import Anthropic from "@anthropic-ai/sdk";
 import type { AssistantMessage, AssistantMessageEvent, Message, StopReason, Tool } from "./types.ts";
 
-/** 一次 LLM 调用的输入：Pi `Context`（agent-loop.ts L298-302）的 V0 形状。 */
+/** Input of a single LLM call: the V0 shape of Pi's `Context` (agent-loop.ts L298-302). */
 export interface LLMRequest {
   model: string;
   systemPrompt: string;
   messages: Message[];
   tools: Tool[];
-  /** 每次调用动态解析的 API key（06 章 getApiKey 钩子的落点；Pi L304-306）。 */
+  /** API key resolved dynamically on every call (where the Chapter 06 getApiKey hook lands; Pi L304-306). */
   apiKey?: string;
 }
 
-/** LLM 适配器接口：`complete()` 返回流式事件序列（全链路流式）。 */
+/** LLM adapter interface: `complete()` returns a sequence of streaming events (end-to-end streaming). */
 export interface LLMAdapter {
   complete(input: LLMRequest, signal?: AbortSignal): AsyncIterable<AssistantMessageEvent>;
 }
 
 /**
- * 模型 ID 由运行环境注入（CLAUDE_MODEL），未设置时经 complete 参数显式传入；本章不讨论模型选择。
+ * The model ID is injected by the runtime environment (CLAUDE_MODEL), or passed explicitly via the complete parameters when unset; this chapter does not cover model selection.
  */
 const DEFAULT_MODEL = process.env.CLAUDE_MODEL ?? "";
 
-/** Anthropic 实现：SDK `client.messages.stream()` 事件映射为统一流事件。 */
+/** Anthropic implementation: maps SDK `client.messages.stream()` events to unified stream events. */
 export class AnthropicLlmAdapter implements LLMAdapter {
   private client: Anthropic;
   private model: string;
@@ -50,11 +50,11 @@ export class AnthropicLlmAdapter implements LLMAdapter {
     let textAcc = "";
     let thinkingAcc = "";
     let thinkingSignature: string | undefined;
-    // blockIndex：SDK 的 content block 索引（含 text 块，不能当数组下标用）
+    // blockIndex: the SDK's content block index (includes text blocks, so it cannot be used as an array index)
     let toolCalls: { id: string; name: string; argsJson: string; blockIndex: number }[] = [];
     let stopReason: StopReason = "end_turn";
     let errorMessage: string | undefined;
-    let sawStopReason = false;  // 流是否收到 message_delta 的 stop_reason（Pi L775-777 无则报错）
+    let sawStopReason = false;  // whether the stream received a stop_reason in message_delta (Pi L775-777 reports an error if not)
 
     const snapshot = (): AssistantMessage => ({
       role: "assistant",
@@ -78,13 +78,13 @@ export class AnthropicLlmAdapter implements LLMAdapter {
       debugLog(`→ REQUEST #${callNo}`, params);
       const stream = this.client.messages.stream(
         params,
-        // apiKey：每次调用动态解析（06 章 getApiKey 钩子的落点）。
-        // SDK 0.121 的 RequestOptions 无 apiKey 字段，per-request 覆盖走 x-api-key 请求头。
+        // apiKey: resolved dynamically on every call (where the Chapter 06 getApiKey hook lands).
+        // SDK 0.121's RequestOptions has no apiKey field, so the per-request override goes through the x-api-key request header.
         { signal, ...(apiKey ? { headers: { "x-api-key": apiKey } } : {}) },
       );
 
-      // 契约（Pi L319-324）：流开始即发 start。必须在 stream() 建立之后 yield——
-      // 请求体在 stream() 调用时已快照，消费方把 start 的 partial 推入 context 不再影响已发出的请求
+      // Contract (Pi L319-324): emit start as soon as the stream begins. It must be yielded after stream() is established -
+      // the request body is snapshotted when stream() is called, so a consumer pushing the start partial into context no longer affects the request already sent
       yield { type: "start", partial: snapshot() };
 
       for await (const event of stream) {
@@ -93,8 +93,8 @@ export class AnthropicLlmAdapter implements LLMAdapter {
             if (event.content_block.type === "thinking") {
               thinkingSignature = event.content_block.signature;
             } else if (event.content_block.type === "redacted_thinking") {
-              // 审核重写：Pi L629-638 映射为 [Reasoning redacted] thinking 块 + signature=data
-              // （data 是不透明载荷，原样作为签名回传，协议要求）
+              // Moderation redaction: Pi L629-638 maps it to a [Reasoning redacted] thinking block + signature=data
+              // (data is an opaque payload, sent back verbatim as the signature, as the protocol requires)
               thinkingAcc = "[Reasoning redacted]";
               thinkingSignature = event.content_block.data;
             } else if (event.content_block.type === "tool_use") {
@@ -111,7 +111,7 @@ export class AnthropicLlmAdapter implements LLMAdapter {
               textAcc += event.delta.text;
               yield { type: "text_delta", partial: snapshot() };
             } else if (event.delta.type === "thinking_delta") {
-              // 推理增量：块级累积（不做流式 thinking 事件）
+              // Reasoning deltas: accumulated per block (no streaming thinking events)
               thinkingAcc += event.delta.thinking;
             } else if (event.delta.type === "input_json_delta") {
               const tc = toolCalls.find((t) => t.blockIndex === event.index);
@@ -119,8 +119,8 @@ export class AnthropicLlmAdapter implements LLMAdapter {
                 tc.argsJson += event.delta.partial_json;
               }
             } else if (event.delta.type === "signature_delta") {
-              // thinking 签名经流式 signature_delta 分片送达（Pi anthropic-messages.ts L691-697 累积），
-              // content_block_start 中的 signature 通常为空；不累积则签名回传守卫永不满足
+              // The thinking signature arrives in chunks via streaming signature_delta (accumulated in Pi anthropic-messages.ts L691-697);
+              // the signature in content_block_start is usually empty; without accumulation the signature round-trip guard would never be satisfied
               thinkingSignature = (thinkingSignature ?? "") + event.delta.signature;
             }
             break;
@@ -135,13 +135,13 @@ export class AnthropicLlmAdapter implements LLMAdapter {
         }
       }
 
-      // Pi L775-777：流结束无 stop_reason → 显式报错（教学编码进 done 的 stopReason）
+      // Pi L775-777: stream ended without a stop_reason → report an error explicitly (the teaching version encodes it into the done stopReason)
       if (!sawStopReason) {
         stopReason = "error";
         errorMessage = "stream ended without a stop_reason";
       }
     } catch (error) {
-      // 契约：失败不 throw，全部编码进流（Pi L784-794 所有错误 → error 事件）；中止 → aborted
+      // Contract: failures do not throw, everything is encoded into the stream (Pi L784-794: every error → error event); abort → aborted
       if (signal?.aborted) {
         stopReason = "aborted";
         errorMessage = "operation aborted";
@@ -158,8 +158,8 @@ export class AnthropicLlmAdapter implements LLMAdapter {
 }
 
 /**
- * LLM_DEBUG=1（shell 或 .env）：把每次发给 Anthropic 的完整请求与收到的响应（AssistantMessage，含 stopReason / errorMessage）以 JSON 打印到 stderr，
- * 便于观察模型实际看到的 context。
+ * LLM_DEBUG=1 (shell or .env): prints every full request sent to Anthropic and the response received (AssistantMessage, including stopReason / errorMessage) as JSON to stderr,
+ * making it easy to observe the context the model actually sees.
  */
 const DEBUG = process.env.LLM_DEBUG === "1";
 let debugCallCount = 0;
@@ -168,7 +168,7 @@ function debugLog(title: string, payload: unknown): void {
   console.error(`\n──── ${title} ────\n${JSON.stringify(payload, null, 2)}\n`);
 }
 
-/** provider stop_reason → 统一 StopReason（附错误文本，供 refusal 等场景）。 */
+/** provider stop_reason → unified StopReason (with error text, for cases like refusal). */
 function mapStopReason(reason: Anthropic.Message["stop_reason"]): { reason: StopReason; errorMessage?: string } {
   switch (reason) {
     case "tool_use":
@@ -178,19 +178,19 @@ function mapStopReason(reason: Anthropic.Message["stop_reason"]): { reason: Stop
     case "end_turn":
       return { reason: "end_turn" };
     case "refusal":
-      // 安全拒绝是真实返回（HTTP 200），与 API 硬错误区分：error + 明确文本
+      // A safety refusal is a real response (HTTP 200), distinct from a hard API error: error + explicit text
       return { reason: "error", errorMessage: "model refused the request (refusal)" };
     case "pause_turn":
     case "stop_sequence":
-      // Pi L1365-1390：两者视为正常结束（pause_turn 注释 "Stop is good enough -> resubmit"），
-      // 不得误报 error（长输出场景 pause_turn 会出现）
+      // Pi L1365-1390: both are treated as a normal end (the pause_turn comment says "Stop is good enough -> resubmit"),
+      // and must not be misreported as error (pause_turn shows up with long outputs)
       return { reason: "end_turn" };
     default:
       return { reason: "error" };
   }
 }
 
-/** 解析失败降级为空对象：参数语义校验属于后续 Tool Runtime 章节，本章只恢复 provider 解码。 */
+/** A parse failure degrades to an empty object: semantic argument validation belongs to the later Tool Runtime chapter; this chapter only recovers from provider decoding. */
 function parseArgs(json: string): Record<string, unknown> {
   if (!json) return {};
   try {
@@ -201,15 +201,15 @@ function parseArgs(json: string): Record<string, unknown> {
 }
 
 /**
- * ★ 边界转换（Pi 设计点 1）：统一 `Message[]` → provider `MessageParam[]`
- * （Pi 调用点 agent-loop.ts L295；定义在 agent.ts L33-37）。
+ * ★ Boundary conversion (Pi design point 1): unified `Message[]` → provider `MessageParam[]`
+ * (Pi call site agent-loop.ts L295; defined in agent.ts L33-37).
  *
- * 连续 toolResult 合并为一条 user 消息：Pi 在 provider 层 convertMessages 做同样的事
- * （anthropic-messages.ts L1266-1291，注释 "needed for z.ai Anthropic endpoint"）。
- * 教学把这段 provider 归一化收进本函数，属于教学简化，并非 Pi 在
- * convertToLlm 里合并。协议理由：Anthropic 建议所有工具结果放在同一条 user 消息
- * （拆开多条会干扰模型对并行工具调用的理解）；真实端点实测：拆开时第二轮调用会得到
- * error（见 05 章 demo 诊断）。
+ * Consecutive toolResults are merged into a single user message: Pi does the same thing in the provider-layer convertMessages
+ * (anthropic-messages.ts L1266-1291, with the comment "needed for z.ai Anthropic endpoint").
+ * Folding this provider normalization into this function is a teaching simplification; Pi does not
+ * merge in convertToLlm. Protocol rationale: Anthropic recommends putting all tool results in the same user message
+ * (splitting them across messages confuses the model's understanding of parallel tool calls); tested against a real endpoint: when split, the second-turn call gets an
+ * error (see the Chapter 05 demo diagnostics).
  */
 export function convertToLlm(messages: Message[]): Anthropic.MessageParam[] {
   const result: Anthropic.MessageParam[] = [];
@@ -223,7 +223,7 @@ export function convertToLlm(messages: Message[]): Anthropic.MessageParam[] {
   };
 
   for (const m of messages) {
-    // UI 专用消息过滤（Pi 注释示例：Filter out UI-only messages，types.ts L170-172）
+    // Filter out UI-only messages (Pi comment example: Filter out UI-only messages, types.ts L170-172)
     if (m.uiOnly) {
       continue;
     }
@@ -238,7 +238,7 @@ export function convertToLlm(messages: Message[]): Anthropic.MessageParam[] {
         break;
       case "user":
         flushToolResults();
-        // Pi convertMessages L1169-1176：空/空白文本 user 消息被过滤（协议卫生），不得发 content:""
+        // Pi convertMessages L1169-1176: user messages with empty/whitespace-only text are filtered out (protocol hygiene); content:"" must never be sent
         if (m.text?.trim()) {
           result.push({ role: "user", content: m.text });
         }
@@ -246,18 +246,18 @@ export function convertToLlm(messages: Message[]): Anthropic.MessageParam[] {
       case "assistant": {
         flushToolResults();
         const blocks: Anthropic.ContentBlockParam[] = [];
-        // thinking 回传（协议要求：模型返回的 thinking 块必须原样传回，否则 400；
-        // SDK 类型要求 signature 与文本一起。回传条件（满足才发 thinking 块）：
-        // 1) 文本与签名都存在（缺失签名如 JSON 往返丢失 → 丢弃 thinking 只发 text）
-        // 2) 消息同时有 text 或 toolCalls（协议要求 thinking 后必须跟 text/tool_use；
-        //    仅 thinking 块（如中途 error/aborted 的 partial）→ 跳过 thinking，避免 400）
+        // Sending thinking back (protocol requirement: thinking blocks returned by the model must be sent back verbatim, otherwise 400;
+        // the SDK types require the signature together with the text. Round-trip conditions (a thinking block is sent only if met):
+        // 1) both the text and the signature are present (a missing signature, e.g. lost in a JSON round trip → drop thinking and send only text)
+        // 2) the message also has text or toolCalls (the protocol requires thinking to be followed by text/tool_use;
+        //    a thinking-only block (e.g. a partial from a mid-stream error/aborted) → skip thinking to avoid a 400)
         const assistant = m as AssistantMessage;
         if (assistant.thinking) {
           if (assistant.thinkingSignature && (assistant.text || (assistant.toolCalls?.length ?? 0) > 0)) {
-            // 回传条件：文本与签名都存在，且消息有 text 或 toolCalls（教学守卫，避免 400）
+            // Round-trip condition: both text and signature are present, and the message has text or toolCalls (teaching guard to avoid a 400)
             blocks.push({ type: "thinking", thinking: assistant.thinking, signature: assistant.thinkingSignature });
           } else if (!assistant.thinkingSignature) {
-            // 无签名（aborted/JSON 往返丢失）：Pi L1232-1243 转 text 块保留推理内容，不丢弃
+            // No signature (aborted / lost in a JSON round trip): Pi L1232-1243 converts it to a text block to keep the reasoning content instead of dropping it
             blocks.push({ type: "text", text: assistant.thinking });
           }
         }
@@ -267,7 +267,7 @@ export function convertToLlm(messages: Message[]): Anthropic.MessageParam[] {
         for (const tc of m.toolCalls ?? []) {
           blocks.push({ type: "tool_use", id: tc.id, name: tc.name, input: tc.arguments });
         }
-        // 空 assistant（无任何块）：Pi L1261 语义为丢弃整条（不产生 content: []，协议 400 风险同消）
+        // Empty assistant (no blocks at all): Pi L1261 drops the whole message (no content: [] is produced, which also removes the protocol 400 risk)
         if (blocks.length === 0) {
           break;
         }

@@ -1,6 +1,6 @@
 /**
- * 09 章测试：三种扩展形态，技能目录 + 按需读取、uiOnly 消息过滤、addedToolNames 动态工具。
- * 流式 mock LLM 驱动（离线）。
+ * Chapter 09 tests: three forms of extension: skill catalog + on-demand reading, uiOnly message filtering, addedToolNames dynamic tools.
+ * Driven by a streaming mock LLM (offline).
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -20,7 +20,7 @@ import type { LLMAdapter } from "../../00-minimal-llm-call/src/index.ts";
 import type { AssistantMessageEvent, Message, Tool } from "../../00-minimal-llm-call/src/index.ts";
 import { createCalculatorTool, createEchoTool } from "../../00-minimal-llm-call/src/index.ts";
 
-/** 流式 mock LLM：记录输入（含 tools）。 */
+/** Streaming mock LLM: records its inputs (including tools). */
 class ChatLlm implements LLMAdapter {
   private steps: (AssistantMessageEvent[])[];
   private next = 0;
@@ -58,7 +58,7 @@ function toolStream(calls: { id: string; name: string; args: Record<string, unkn
   ];
 }
 
-/** 返回 addedToolNames 的工具：引入 "echo" 工具。 */
+/** A tool that returns addedToolNames: brings in the "echo" tool. */
 function dynamicTool(): Tool {
   return {
     name: "unlock",
@@ -70,7 +70,7 @@ function dynamicTool(): Tool {
   };
 }
 
-/** 按需读取工具：read_skill 返回技能文件内容（模型凭 location 调用）。 */
+/** On-demand reading tool: read_skill returns the skill file's content (the model calls it using location). */
 function readSkillTool(filePath: string): Tool {
   return {
     name: "read_skill",
@@ -82,7 +82,7 @@ function readSkillTool(filePath: string): Tool {
   };
 }
 
-/** 临时技能文件（afterEach 统一清理）。 */
+/** Temporary skill files (cleaned up in afterEach). */
 let skillCounter = 0;
 let tempRoot: string | undefined;
 function tempSkillFile(content: string): string {
@@ -101,7 +101,7 @@ describe("extensions (Chapter 09)", () => {
     expect(block).toContain("<available_skills>");
     expect(block).toContain(`<skill name="calc" location="${file}">`);
     expect(block).toContain("Handle calculation tasks");
-    // content 不注入系统提示词：模型凭 location 按需读取
+    // content is not injected into the system prompt: the model reads it on demand using location
     expect(block).not.toContain("Calculate with the calculator tool");
     expect(formatSkillsForSystemPrompt([])).toBe("");
   });
@@ -148,7 +148,7 @@ describe("extensions (Chapter 09)", () => {
       () => {},
     );
 
-    // 第 2 轮 LLM 输入的工具列表包含动态引入的 echo
+    // the tool list in the turn-2 LLM input includes the dynamically added echo
     expect(chat.seenInputs.length).toBe(2);
     const secondTools = chat.seenInputs[1].tools.map((t) => (t as { name: string }).name);
     expect(secondTools).toContain("echo");
@@ -161,7 +161,7 @@ describe("extensions (Chapter 09)", () => {
       messages: [],
       tools: [createCalculatorTool(), dynamicTool()],
     };
-    // run 1：解锁 echo
+    // run 1: unlock echo
     const chat1 = new ChatLlm([toolStream([{ id: "c1", name: "unlock", args: {} }]), textStream("Done after unlocking")]);
     await runAgentLoop(
       [{ role: "user", text: "Unlock" }],
@@ -170,9 +170,9 @@ describe("extensions (Chapter 09)", () => {
       chat1,
       () => {},
     );
-    // 调用方持有的 context.tools 已回写：echo 在 run 2 可用
+    // the caller-held context.tools has been written back: echo is available in run 2
     expect(context.tools?.map((t) => (t as { name: string }).name)).toContain("echo");
-    // run 2：模型直接请求 echo
+    // run 2: the model requests echo directly
     const chat2 = new ChatLlm([toolStream([{ id: "c2", name: "echo", args: { text: "Hello" } }]), textStream("Done")]);
     const run2 = await runAgentLoop(
       [{ role: "user", text: "Echo" }],
@@ -205,7 +205,7 @@ describe("extensions (Chapter 09)", () => {
       () => {},
     );
 
-    // 第 1 轮输入：内部历史含 uiOnly 消息（过滤发生在 convertToLlm，adapter 内部；独立用例验证）
+    // turn-1 input: the internal history contains the uiOnly message (filtering happens in convertToLlm, inside the adapter; verified by a separate test case)
     expect(chat.seenInputs[0].messages).toHaveLength(2);
     expect(chat.seenInputs[0].messages[0]).toMatchObject({ role: "user", text: "Unlock and calculate" });
   });
@@ -228,11 +228,11 @@ describe("extensions (Chapter 09)", () => {
       () => {},
     );
 
-    // read_skill 的结果把技能内容带回历史（模型可见）
+    // the read_skill result brings the skill content back into history (visible to the model)
     const readResult = results.find((m) => m.role === "toolResult" && m.toolName === "read_skill");
     expect(readResult).toMatchObject({ isError: false });
     expect(readResult?.text).toContain("Use the calculator tool to compute the result");
-    // 随后模型按技能指令调用 calculator
+    // then the model calls calculator following the skill's instructions
     expect(results.some((m) => m.role === "toolResult" && m.toolName === "calculator")).toBe(true);
   });
 

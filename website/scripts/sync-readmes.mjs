@@ -1,15 +1,15 @@
 /**
- * 站点同步脚本：把各章节 README 复制为站点页面。
+ * Site sync script: copies each chapter README into a site page.
  *
- * 防漂移设计：站点页面不是手写副本，每次 docs:dev / docs:build 前重新生成。
- * 处理两件事：
- * 1. 复制：chapters 各目录的 README.md → website/chapters/
- * 2. frontmatter：从 H1 提取 title，从首段提取 description（SEO）
+ * Anti-drift design: site pages are not hand-maintained copies; they are regenerated before every docs:dev / docs:build.
+ * It handles the following:
+ * 1. Copy: chapters/<dir>/README.md → website/chapters/
+ * 2. Frontmatter: title is taken from the H1, description from the first paragraph (SEO)
  *
- * 章节 README 相互引用一律用纯文本「Chapter NN」，不写仓库内相对链接，
- * 因此同步是纯机械复制，无需链接重写。
- * 3. canonical：每章页面注入 canonical URL（SEO，防重复内容判定）
- * 4. 俄文版：chapters 各目录的 README.ru.md → website/ru/chapters/（缺失则跳过）
+ * Chapter READMEs refer to each other only as plain text "Chapter NN", never as relative repo links,
+ * so syncing is a purely mechanical copy with no link rewriting.
+ * 3. Canonical: injects a canonical URL into every chapter page (SEO, avoids duplicate-content penalties)
+ * 4. Russian version: chapters/<dir>/README.ru.md → website/ru/chapters/ (skipped if missing)
  */
 import { existsSync, readdirSync, readFileSync, mkdirSync, writeFileSync, unlinkSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -29,20 +29,20 @@ const currentPages = new Set(chapterDirs.map((name) => `${name}.md`));
 for (const file of readdirSync(OUT_DIR)) {
   if (file.endsWith(".md") && !currentPages.has(file)) {
     unlinkSync(join(OUT_DIR, file));
-    console.log(`移除过期页面: website/chapters/${file}`);
+    console.log(`removed stale page: website/chapters/${file}`);
   }
 }
 for (const name of chapterDirs) {
   const readmePath = join(ROOT, "chapters", name, "README.md");
-  const raw = readFileSync(readmePath, "utf-8"); // 章节目录必须带 README，缺文件直接报错（防静默漏页）
+  const raw = readFileSync(readmePath, "utf-8"); // every chapter directory must have a README; a missing file fails loudly (no silently dropped pages)
   const outFile = join(OUT_DIR, `${name}.md`);
   writeFileSync(outFile, buildPage(raw, `${SITE_URL}/chapters/${name}`), "utf-8");
   copied++;
-  console.log(`同步: chapters/${name}/README.md → website/chapters/${name}.md`);
+  console.log(`synced: chapters/${name}/README.md → website/chapters/${name}.md`);
 }
-console.log(`\n完成：${copied} 个页面已同步到 website/chapters/`);
+console.log(`\ndone: ${copied} page(s) synced to website/chapters/`);
 
-// 俄文版（README.ru.md → website/ru/chapters/）
+// Russian version (README.ru.md → website/ru/chapters/)
 const RU_OUT_DIR = join(ROOT, "website", "ru", "chapters");
 mkdirSync(RU_OUT_DIR, { recursive: true });
 for (const file of readdirSync(RU_OUT_DIR)) {
@@ -52,19 +52,19 @@ let copiedRu = 0;
 for (const name of chapterDirs) {
   const readmePath = join(ROOT, "chapters", name, "README.ru.md");
   if (!existsSync(readmePath)) {
-    console.warn(`跳过（无俄文版）: chapters/${name}/README.ru.md`);
+    console.warn(`skipped (no Russian version): chapters/${name}/README.ru.md`);
     continue;
   }
   const raw = readFileSync(readmePath, "utf-8");
   writeFileSync(join(RU_OUT_DIR, `${name}.md`), buildPage(raw, `${SITE_URL}/ru/chapters/${name}`), "utf-8");
   copiedRu++;
 }
-console.log(`完成：${copiedRu} 个俄文页面已同步到 website/ru/chapters/`);
+console.log(`done: ${copiedRu} Russian page(s) synced to website/ru/chapters/`);
 
-/** 组装页面：frontmatter（YAML 安全引用，含 canonical head）+ 正文。 */
+/** Assembles a page: frontmatter (YAML-safe quoting, including the canonical head) + body. */
 function buildPage(raw, canonical) {
   const { title, description } = extractFrontmatter(raw);
-  // YAML 安全引用：JSON 字符串语法与 YAML 双引号字符串兼容（转义 \n \t 等）
+  // YAML-safe quoting: JSON string syntax is compatible with YAML double-quoted strings (escapes \n \t, etc.)
   const yamlString = (value) => JSON.stringify(value);
   const head = [["link", { rel: "canonical", href: canonical }]];
   const frontmatter = [

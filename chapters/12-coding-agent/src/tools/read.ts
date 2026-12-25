@@ -1,27 +1,27 @@
 /**
- * 12 章产品工具：read_file（读取文件，Pi 蓝本 harness/tools/read.ts 全文 144 行）。
+ * Chapter 12 product tool: read_file (reads a file; Pi blueprint harness/tools/read.ts, 144 lines in total).
  *
- * 与 Pi 对齐的机制：
- * - parameters schema（Pi readSchema L16-20）：path / offset（1 起）/ limit
- * - 文本读取 + 行切片（Pi L98-114），offset 越界抛错（Pi L102-104）
- * - 输出截断与续读提示（Pi truncateHead L116-131：[Showing lines X-Y of N. Use offset=Z to continue.]）
- * - 读取失败抛错（Pi L55 getOrThrow），由 01 章流水线转错误 toolResult
+ * Mechanisms aligned with Pi:
+ * - parameters schema (Pi readSchema L16-20): path / offset (1-based) / limit
+ * - text read + line slicing (Pi L98-114), out-of-range offset throws (Pi L102-104)
+ * - output truncation and continue-reading hint (Pi truncateHead L116-131: [Showing lines X-Y of N. Use offset=Z to continue.])
+ * - read failure throws (Pi L55 getOrThrow), and the Chapter 01 pipeline turns it into an error toolResult
  *
- * 教学剪裁：
- * - 图像读取（Pi L56-95：mime 检测 + base64 附件）不教，纯文本工具
- * - env 抽象（Pi ExecutionEnv.readBinaryFile，可换远程后端）简化为直接 fs 调用
- * - 截断上限教学自取 500 行 / 64KB（Pi 实际 DEFAULT_MAX_LINES=2000、DEFAULT_MAX_BYTES=50KB，
- *   harness/utils/truncate.ts L11-12；教学自定值，非 Pi 减半）
+ * Trimmed for teaching:
+ * - image reading (Pi L56-95: mime detection + base64 attachment) not covered, text-only tool
+ * - env abstraction (Pi ExecutionEnv.readBinaryFile, swappable for a remote backend) simplified to direct fs calls
+ * - truncation limits chosen for teaching: 500 lines / 64KB (Pi actually uses DEFAULT_MAX_LINES=2000, DEFAULT_MAX_BYTES=50KB,
+ *   harness/utils/truncate.ts L11-12; values chosen for teaching, not Pi's halved)
  */
 import { readFile } from "node:fs/promises";
 import type { Tool } from "../../../00-minimal-llm-call/src/index.ts";
 import { describeError, resolveToolPath } from "./path-utils.ts";
 
-/** 默认截断上限：行数与字节数任一超限即截断（Pi DEFAULT_MAX_LINES / DEFAULT_MAX_BYTES 教学子集）。 */
+/** Default truncation limits: truncate if either the line count or the byte count is exceeded (teaching subset of Pi DEFAULT_MAX_LINES / DEFAULT_MAX_BYTES). */
 export const READ_MAX_LINES = 500;
 export const READ_MAX_BYTES = 64 * 1024;
 
-/** 创建 read_file 工具（Pi createReadTool，harness/tools/read.ts）。 */
+/** Create the read_file tool (Pi createReadTool, harness/tools/read.ts). */
 export function createReadFileTool(cwd: string): Tool<{ path: string; offset?: number; limit?: number }> {
   return {
     name: "read_file",
@@ -71,12 +71,12 @@ export function createReadFileTool(cwd: string): Tool<{ path: string; offset?: n
   };
 }
 
-/** 头部截断：行数或字节数任一超限时保留头部（Pi utils/truncate.ts truncateHead 的教学子集）。 */
+/** Head truncation: keep the head when either the line count or the byte count exceeds the limit (teaching subset of Pi utils/truncate.ts truncateHead). */
 function truncateHead(lines: string[]): { text: string; truncated: boolean; keptLines: number } {
   let bytes = 0;
   let kept = 0;
   for (const line of lines) {
-    const lineBytes = new TextEncoder().encode(line).length + 1; // +1 换行符
+    const lineBytes = new TextEncoder().encode(line).length + 1; // +1 for the newline
     if (kept >= READ_MAX_LINES || bytes + lineBytes > READ_MAX_BYTES) break;
     bytes += lineBytes;
     kept++;

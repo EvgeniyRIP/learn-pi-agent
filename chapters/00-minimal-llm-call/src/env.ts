@@ -1,7 +1,7 @@
 /**
- * 本地运行环境：读取仓库根目录的 .env（若存在），并给 CLAUDE_MODEL 一个默认值。
- * llm.ts 首先 import 本文件，因此所有章节的 demo 都共用这一处配置。
- * 已在 shell 中设置的环境变量优先，不会被 .env 覆盖。
+ * Local runtime environment: reads the .env in the repository root (if present) and gives CLAUDE_MODEL a default value.
+ * llm.ts imports this file first, so the demos of all chapters share this single configuration.
+ * Environment variables already set in the shell take precedence and are not overridden by .env.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";

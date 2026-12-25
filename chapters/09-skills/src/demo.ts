@@ -1,9 +1,9 @@
 /**
- * 真实 API 演示：Skills & Extensions，三种扩展形态的组合。
- * 流程：技能目录进系统提示词（content 不在其中）→ 模型按需读取技能文件（read_skill）
- * → 按技能指令执行 → 工具结果 addedToolNames 动态解锁 echo 工具，模型后续轮次使用。
- * 前置条件：可用的 LLM API 凭据；模型经环境变量 CLAUDE_MODEL 指定。
- * 运行：npm run demo
+ * Real API demo: Skills & Extensions, combining the three forms of extension.
+ * Flow: the skill catalog goes into the system prompt (content is not in it) → the model reads the skill file on demand (read_skill)
+ * → follows the skill's instructions → the tool result's addedToolNames dynamically unlocks the echo tool, which the model uses in later turns.
+ * Prerequisites: valid LLM API credentials; the model is set via the CLAUDE_MODEL environment variable.
+ * Run: npm run demo
  */
 import { fileURLToPath } from "node:url";
 import { AnthropicLlmAdapter, createCalculatorTool, createEchoTool } from "../../00-minimal-llm-call/src/index.ts";
@@ -11,10 +11,10 @@ import type { Tool } from "../../00-minimal-llm-call/src/index.ts";
 import { runAgentLoop } from "./agent-loop.ts";
 import { createToolRegistry, formatSkillsForSystemPrompt, loadSkillFromFile, readSkillContent } from "./extensions.ts";
 
-/** 技能文件：content 只存在这里，不进系统提示词（Pi：技能是文件）。 */
+/** Skill file: content exists only here and never enters the system prompt (Pi: skills are files). */
 const SKILL_FILE = fileURLToPath(new URL("../skills/calc.md", import.meta.url));
 
-/** 动态工具：解锁 echo。 */
+/** Dynamic tool: unlocks echo. */
 function unlockTool(): Tool {
   return {
     name: "unlock_echo",
@@ -26,7 +26,7 @@ function unlockTool(): Tool {
   };
 }
 
-/** 按需读取工具：模型匹配技能描述后调用，返回技能文件完整指令（Pi：模型用 read 工具读技能文件）。 */
+/** On-demand reading tool: called by the model once it matches a skill description, returns the skill file's full instructions (Pi: the model uses the read tool to read skill files). */
 function readSkillTool(): Tool {
   return {
     name: "read_skill",
@@ -51,7 +51,7 @@ async function main(): Promise<void> {
   const llm = new AnthropicLlmAdapter();
   const registry = createToolRegistry([createEchoTool()]);
 
-  // 技能目录进系统提示词（Pi formatSkillsForSystemPrompt：只列 name/description/location）
+  // the skill catalog goes into the system prompt (Pi formatSkillsForSystemPrompt: lists only name/description/location)
   const calcSkill = loadSkillFromFile(SKILL_FILE, "calc", "Handle arithmetic calculations");
   const skillsBlock = formatSkillsForSystemPrompt([calcSkill]);
   const systemPrompt = `You are a calculation assistant.\n${skillsBlock}`;

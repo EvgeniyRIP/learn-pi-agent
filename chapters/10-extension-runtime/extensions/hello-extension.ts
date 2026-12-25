@@ -1,6 +1,6 @@
 /**
- * 教学扩展：hello 工具（Pi examples/extensions/hello.ts 简化版，无 defineTool/TypeBox）。
- * 演示 Extend 能力（registerTool）：扩展工具被 wrapper 注入 ctx 后进入循环的 context.tools。
+ * Teaching extension: a hello tool (a simplified version of Pi examples/extensions/hello.ts, without defineTool/TypeBox).
+ * Demonstrates the Extend capability (registerTool): after the wrapper injects ctx, the extension tool enters the loop's context.tools.
  */
 import type { ExtensionAPI } from "../src/extension-api.ts";
 

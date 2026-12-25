@@ -1,19 +1,19 @@
 /**
- * 案例三：Subagent（官方 No sub-agents 的 extension 版）。
- * Pi 锚点：examples/extensions/subagent/（index.ts 1038 行：spawn 独立 pi 进程 L346、
- * registerTool L472；agents/ planner/reviewer/scout/worker + prompts/ implement 等）。
+ * Case study 3: Subagent (the extension version of the official "No sub-agents").
+ * Pi anchor: examples/extensions/subagent/ (index.ts, 1038 lines: spawns an independent pi process at L346,
+ * registerTool at L472; agents/ planner/reviewer/scout/worker + prompts/ implement, etc.).
  *
- * 官方 No 清单原话（coding-agent README L501）：
+ * The official No list, verbatim (coding-agent README L501):
  * "No sub-agents. There's many ways to do this. Spawn pi instances via tmux, or build your own with extensions."
  *
- * Pi 机制：每次 subagent 调用 spawn 一个独立 pi 进程（独立上下文窗口），支持
- * Single/Parallel/Chain 三种模式（L346 spawn、L472 registerTool）；child 失败（exitCode/
- * stopReason 异常）→ 父收到 isError ToolResult（L701-708）。
- * 教学子集：同一进程内用 07 章 Agent + 独立 TreeSession 模拟「另一个 agent」（独立上下文），
- * 结果回传主 agent。进程管理（spawn/tmux/JSON 模式/并行与链式）不教，只简述。
- * 教学简化：llm/systemPrompt/tools 挂到 ctx.config（Reconfigure 可扩展域）；
- * child 失败经 07 AgentState.errorMessage 检测后 throw → isError（与 Pi 语义对齐）；
- * abort 无公开 seam，只在进入与完成边界检测 signal.aborted（Pi 为子进程 SIGTERM/SIGKILL）。
+ * Pi's mechanism: every subagent call spawns an independent pi process (its own context window), supporting
+ * three modes, Single/Parallel/Chain (L346 spawn, L472 registerTool); a child failure (abnormal exitCode/
+ * stopReason) → the parent receives an isError ToolResult (L701-708).
+ * Teaching subset: within the same process, the Chapter 07 Agent + a separate TreeSession simulate "another agent" (independent context),
+ * and the result is returned to the main agent. Process management (spawn/tmux/JSON mode/parallel and chained) is not covered, only outlined.
+ * Teaching simplifications: llm/systemPrompt/tools hang off ctx.config (the extensible Reconfigure domain);
+ * a child failure is detected via the 07 AgentState.errorMessage and then thrown → isError (aligned with Pi's semantics);
+ * abort has no public seam, so signal.aborted is checked only at the entry and completion boundaries (Pi sends SIGTERM/SIGKILL to the child process).
  */
 import { AnthropicLlmAdapter, createCalculatorTool } from "../../00-minimal-llm-call/src/index.ts";
 import type { LLMAdapter, Tool } from "../../00-minimal-llm-call/src/index.ts";
@@ -21,14 +21,14 @@ import { Agent } from "../../07-session-tree/src/agent.ts";
 import { TreeSession } from "../../07-session-tree/src/session-tree.ts";
 import type { ExtensionAPI } from "../../10-extension-runtime/src/extension-api.ts";
 
-/** 子 agent 配置：挂到 ctx.config 的可扩展域（Reconfigure 能力；教学简化）。 */
+/** Sub-agent config: hangs off the extensible domain of ctx.config (the Reconfigure capability; teaching simplification). */
 export interface SubagentConfig {
   llm?: LLMAdapter;
   systemPrompt?: string;
   tools?: Tool[];
 }
 
-/** 扩展工厂：注册 subagent 委托工具。 */
+/** Extension factory: registers the subagent delegation tool. */
 export default function (pi: ExtensionAPI): void {
   pi.registerTool({
     name: "subagent",
@@ -44,7 +44,7 @@ export default function (pi: ExtensionAPI): void {
       const config = ctx.config as unknown as SubagentConfig;
       const llm = config.llm ?? new AnthropicLlmAdapter();
 
-      // 独立会话树：子 agent 的上下文与主会话完全隔离（Pi：独立 pi 进程）
+      // Separate session tree: the sub-agent's context is fully isolated from the main session (Pi: an independent pi process)
       const subSession = new TreeSession();
       const subAgent = new Agent({
         systemPrompt: config.systemPrompt ?? "You are a sub-agent. Focus on completing the delegated task and answer concisely.",
@@ -59,10 +59,10 @@ export default function (pi: ExtensionAPI): void {
       });
 
       await subAgent.prompt(task);
-      // Pi：child exitCode/stopReason 异常 → 父收到 isError ToolResult（index.ts L701-708）。
-      // 教学：07 Agent 无公开 abort seam，运行中取消不传播到子 run，
-      // 只在进入与完成边界检测 signal.aborted；child 失败经 07 AgentState.errorMessage
-      // 检测后 throw，走错误结果路径（00 基座 ToolResult 无 isError 字段，throw 是唯一 isError 通道）。
+      // Pi: abnormal child exitCode/stopReason → the parent receives an isError ToolResult (index.ts L701-708).
+      // Teaching: the 07 Agent has no public abort seam, so cancellation during a run does not propagate to the child run;
+      // signal.aborted is checked only at the entry and completion boundaries; a child failure is detected via the 07 AgentState.errorMessage
+      // and then thrown, taking the error-result path (the 00 base ToolResult has no isError field, so throwing is the only isError channel).
       if (signal?.aborted) throw new Error("sub-agent execution aborted");
       const failure = subAgent.state.errorMessage;
       if (failure) {

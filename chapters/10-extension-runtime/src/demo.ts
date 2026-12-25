@@ -1,10 +1,10 @@
 /**
- * 真实 API 演示：Extension Runtime。
- * 流程：加载 extensions/ 目录四个扩展 → 打印注册的工具/命令 → 组装（07 Agent + TreeSession
- * + createExtensionAwareConfig + 事件转发）→ 模型使用 hello/todo 工具、delete_file 被 guard
- * 拦截 → /todos 命令查看待办。
- * 前置条件：可用的 LLM API 凭据；模型经环境变量 CLAUDE_MODEL 指定。
- * 运行：npm run demo
+ * Real API demo: Extension Runtime.
+ * Flow: load the four extensions in the extensions/ directory → print the registered tools/commands → assemble (07 Agent + TreeSession
+ * + createExtensionAwareConfig + event forwarding) → the model uses the hello/todo tools, delete_file gets intercepted
+ * by guard → the /todos command shows the todo list.
+ * Prerequisites: working LLM API credentials; the model is set via the CLAUDE_MODEL environment variable.
+ * Run: npm run demo
  */
 import { fileURLToPath } from "node:url";
 import { AnthropicLlmAdapter, createCalculatorTool } from "../../00-minimal-llm-call/src/index.ts";
@@ -22,7 +22,7 @@ async function main(): Promise<void> {
     throw new Error("Set the CLAUDE_MODEL environment variable to choose a model");
   }
 
-  // 1. 加载扩展（loader：目录发现 + default export 工厂）
+  // 1. Load extensions (loader: directory discovery + default export factories)
   const factories = await loadExtensionsFromDir(EXTENSIONS_DIR);
   const runner = new ExtensionRunner({
     cwd: process.cwd(),
@@ -31,7 +31,7 @@ async function main(): Promise<void> {
   });
   await runner.load(factories);
 
-  // 2. 激活全部注册工具（Reconfigure 动作：ctx.setActiveTools，与 11 章 plan-mode 同一 seam）
+  // 2. Activate all registered tools (Reconfigure action: ctx.setActiveTools, the same seam as Chapter 11's plan-mode)
   const ctx = runner.createContext();
   ctx.setActiveTools(runner.getRegisteredTools().map((t) => t.name));
 
@@ -40,8 +40,8 @@ async function main(): Promise<void> {
   console.log("· Commands:", runner.getCommands().map((c) => `/${c.name}`).join(", "));
   console.log(`· tool_call interceptor registered: ${runner.hasHandlers("tool_call")}`);
 
-  // 3. 组装：07 Agent + 扩展钩子（beforeToolCall → Intercept、transformContext → Inject、loadTools 联动）
-  //    + 事件转发（Observe）+ 消息写会话树（Persist 的落点）
+  // 3. Assemble: 07 Agent + extension hooks (beforeToolCall → Intercept, transformContext → Inject, loadTools wiring)
+  //    + event forwarding (Observe) + writing messages to the session tree (where Persist lands)
   const agent = new Agent({
     systemPrompt: "You are an assistant. Available tools: calculator (calculate), hello (greet), todo (todos), delete_file (delete a file).",
     tools: [createCalculatorTool(), ...runner.getVisibleTools()],
@@ -69,7 +69,7 @@ async function main(): Promise<void> {
     "First use the hello tool to greet Alice, then use the todo tool to add two todos: write a code review, fix the bug; finally try to delete /tmp/learn-pi-agent-demo-remove-me.txt with delete_file.",
   );
 
-  // 4. 命令演示：/todos 查看当前分支的待办（Persist：状态从会话树推导）
+  // 4. Command demo: /todos shows the current branch's todos (Persist: state is derived from the session tree)
   console.log("\n=== /todos command (state derived from the session tree branch) ===");
   await runner.runCommand("todos", ctx);
   console.log(`Session tree leaf: ${ctx.session.getLeafId()}`);

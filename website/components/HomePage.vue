@@ -5,7 +5,7 @@ import AgentOrbit from "./AgentOrbit.vue";
 
 const codeWindow = ref<HTMLElement>();
 
-/** 按站点语言切换首页文案与链接前缀（root = 中文，/ru/ = 俄文）。 */
+/** Switches home-page copy and link prefix by site language (root = Chinese, /ru/ = Russian). */
 const { lang } = useData();
 const isRu = computed(() => lang.value === "ru-RU");
 const t = computed(() =>
@@ -15,7 +15,7 @@ const t = computed(() =>
 );
 
 onMounted(() => {
-  // 代码窗进入视口时一次性轻微聚焦（reduced-motion 跳过）
+  // One-time subtle focus effect when the code window enters the viewport (skipped with reduced-motion)
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
   const el = codeWindow.value;
@@ -79,7 +79,7 @@ onMounted(() => {
           <span>agent-loop.ts</span>
         </div>
 
-        <!-- span 之间不能有任何空白文本节点：pre 会把源码换行渲染成幻影空行 -->
+        <!-- No whitespace text nodes between the spans: <pre> would render source line breaks as phantom blank lines -->
         <pre><code><span class="line"><b>while</b> (<em>true</em>) {</span><span class="line">  <b>const</b> assistant = <em>await</em> callModel(context);</span><span class="line">  context.messages.push(assistant);</span><span class="line">  <b>if</b> (!hasToolCalls(assistant)) {</span><span class="line">    <em>break</em>;</span><span class="line">  }</span><span class="line">  <b>const</b> results = <em>await</em> executeTools(assistant.toolCalls);</span><span class="line">  context.messages.push(...results);</span><span class="line">}</span></code></pre>
       </div>
     </section>

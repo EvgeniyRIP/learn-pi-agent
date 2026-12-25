@@ -1,11 +1,11 @@
 /**
- * 教学扩展：todo 工具 + /todos 命令（Pi examples/extensions/todo.ts 简化版）。
+ * Teaching extension: a todo tool + the /todos command (a simplified version of Pi examples/extensions/todo.ts).
  *
- * 演示三个能力：
- * - Extend：registerTool（todo）+ registerCommand（todos）
- * - Persist：状态存工具结果的 details，从会话树分支路径重建（Pi todo.ts L114-133
- *   reconstructState 扫 getBranch()），分支时状态自动正确（07 章树价值在扩展里的兑现）
- * - Observe：on("message_end") 触发状态重建（Pi 用 session_start/session_tree 事件）
+ * Demonstrates three capabilities:
+ * - Extend: registerTool (todo) + registerCommand (todos)
+ * - Persist: state is stored in the tool result's details and rebuilt from the session tree's branch path (Pi todo.ts L114-133
+ *   reconstructState scans getBranch()), so state is automatically correct after branching (Chapter 07's tree value paying off in an extension)
+ * - Observe: on("message_end") triggers state reconstruction (Pi uses the session_start/session_tree events)
  */
 import type { ExtensionAPI, ExtensionContext } from "../src/extension-api.ts";
 import type { MessageEntry } from "../../07-session-tree/src/session-tree.ts";
@@ -26,10 +26,10 @@ interface TodoDetails {
 export default function (pi: ExtensionAPI): void {
   let todos: TodoItem[] = [];
   let nextId = 1;
-  /** 当前状态是从哪个 leaf 的分支路径重建的（Pi 无此字段，教学 leaf-change 检测用）。 */
+  /** Which leaf's branch path the current state was rebuilt from (Pi has no such field; used for teaching leaf-change detection). */
   let stateBuiltFromLeaf: string | null = null;
 
-  /** 从会话树分支路径重建状态（Pi todo.ts L114-133 reconstructState 的教学版）。 */
+  /** Rebuilds state from the session tree's branch path (a teaching version of Pi todo.ts L114-133 reconstructState). */
   const reconstruct = (ctx: ExtensionContext): void => {
     todos = [];
     nextId = 1;
@@ -39,9 +39,9 @@ export default function (pi: ExtensionAPI): void {
       if (m.role === "toolResult" && m.toolName === "todo") {
         const details = m.details as TodoDetails | undefined;
         if (details) {
-          // 拷贝而非引用：后续 todos.push 不得污染树里存的历史 details。
-          // Pi 在存储边界 structuredClone（jsonl/storage.ts L159）隔离写读，教学树不克隆，
-          // 由扩展在重建时自己拷贝（aliasing 教训：状态从树推导 = 拷贝出来再改）。
+          // Copy rather than reference: later todos.push must not pollute the historical details stored in the tree.
+          // Pi isolates writes and reads with structuredClone at the storage boundary (jsonl/storage.ts L159); the teaching tree does not clone,
+          // so the extension copies on reconstruction itself (aliasing lesson: deriving state from the tree = copy it out, then modify).
           todos = [...details.todos];
           nextId = details.nextId;
         }
@@ -50,9 +50,9 @@ export default function (pi: ExtensionAPI): void {
   };
 
   /**
-   * 状态权威策略（Pi 同款：module state 是当前运行期权威，session entry 是持久化日志）：
-   * 同一 leaf 上连续执行时直接改 module state——并行批次里两次 execute 都基于内存态递增，
-   * 不会各自从（尚未落树 toolResult 的）旧分支重建；只有 leaf 变化（branch/restore）才重建。
+   * State authority policy (same as Pi: module state is the authority for the current run, session entries are the persistence log):
+   * consecutive executions on the same leaf mutate module state directly - in a parallel batch both executes increment from in-memory state
+   * instead of each rebuilding from the old branch (whose toolResult has not yet landed in the tree); only a leaf change (branch/restore) triggers a rebuild.
    */
   const ensureState = (ctx: ExtensionContext): void => {
     const leafId = ctx.session.getLeafId();
@@ -61,7 +61,7 @@ export default function (pi: ExtensionAPI): void {
     stateBuiltFromLeaf = leafId;
   };
 
-  // Observe：消息落树后按 leaf 检测重建（教学简化；Pi 在 session_start/session_tree 时重建）
+  // Observe: after a message lands in the tree, detect leaf changes and rebuild (teaching simplification; Pi rebuilds on session_start/session_tree)
   pi.on("message_end", async (_event, ctx) => {
     ensureState(ctx);
   });

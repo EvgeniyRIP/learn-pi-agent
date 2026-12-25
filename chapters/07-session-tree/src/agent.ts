@@ -1,23 +1,23 @@
 /**
- * 07 章核心：最小 Agent 封装（Reduce it——精读 Pi `Agent` class（agent.ts L173）后的最小复刻）。
+ * Chapter 07 core: a minimal Agent wrapper (Reduce it: a minimal replica after a close reading of Pi's `Agent` class (agent.ts L173)).
  *
- * 复刻的设计（全部锚定 Pi）：
- * - `subscribe`（L250）：事件订阅，返回退订函数
- * - `state` getter（L260，JSDoc 起 L255）：公开 AgentState（messages/isStreaming/streamingMessage/pendingToolCalls/errorMessage）
- * - `processEvents`（L540-580）：事件 → 状态机的唯一入口
- *   message_start/update → streamingMessage；message_end → streamingMessage=undefined + messages.push
- *   tool_execution_start/end → pendingToolCalls 增减；turn_end + errorMessage → errorMessage；agent_end → streamingMessage=undefined
- * - `prompt`（L350-356）：并发保护（activeRun 检查）+ runAgentLoop 接线
- * - `continue`（L361-410）：末条必须是 user/toolResult（Pi L74-76 语义）
+ * Replicated design (all anchored to Pi):
+ * - `subscribe` (L250): event subscription, returns an unsubscribe function
+ * - `state` getter (L260, JSDoc starts at L255): exposes AgentState (messages/isStreaming/streamingMessage/pendingToolCalls/errorMessage)
+ * - `processEvents` (L540-580): the single entry point from events → state machine
+ *   message_start/update → streamingMessage; message_end → streamingMessage=undefined + messages.push
+ *   tool_execution_start/end → pendingToolCalls add/remove; turn_end + errorMessage → errorMessage; agent_end → streamingMessage=undefined
+ * - `prompt` (L350-356): concurrency guard (activeRun check) + wiring to runAgentLoop
+ * - `continue` (L361-410): the last message must be user/toolResult (Pi L74-76 semantics)
  *
- * 剪裁（教学简化）：steering/followUp 队列与 QueueMode、abort/waitForIdle、thinkingLevel 替换。
- * session 持久化见 session.ts（对应 Pi harness/session 的 JsonlSessionRepo 最小版）。
+ * Trimmed (teaching simplification): steering/followUp queues and QueueMode, abort/waitForIdle, thinkingLevel swapping.
+ * For session persistence see session.ts (a minimal version of Pi's harness/session JsonlSessionRepo).
  */
 import { runAgentLoop, runAgentLoopContinue, type AgentEventSink } from "./agent-loop.ts";
 import type { LLMAdapter } from "../../00-minimal-llm-call/src/index.ts";
 import type { AgentContext, AgentEvent, AgentLoopConfig, AssistantMessage, Message } from "../../00-minimal-llm-call/src/index.ts";
 
-/** 公开状态：Pi `AgentState`（types.ts L333-358）的教学子集。 */
+/** Public state: a teaching subset of Pi's `AgentState` (types.ts L333-358). */
 export interface AgentState {
   systemPrompt: string;
   model: string;
@@ -29,19 +29,19 @@ export interface AgentState {
   errorMessage?: string;
 }
 
-/** Agent 构造选项。 */
+/** Agent constructor options. */
 export interface AgentOptions {
   systemPrompt: string;
   tools: unknown[];
   llm: LLMAdapter;
   config: AgentLoopConfig;
-  /** 会话初始消息（如从 session 恢复）。 */
+  /** Initial session messages (e.g. restored from a session). */
   initialMessages?: Message[];
 }
 
 export class Agent {
   private listeners = new Set<AgentEventSink>();
-  private _state: AgentState;  // Pi 同款：字段下划线，state 为 getter（agent.ts L260）
+  private _state: AgentState;  // same as Pi: underscore-prefixed field, state exposed as a getter (agent.ts L260)
   private llm: LLMAdapter;
   private config: AgentLoopConfig;
   private activeRun: Promise<Message[]> | null = null;
@@ -59,7 +59,7 @@ export class Agent {
     };
   }
 
-  /** 订阅事件（Pi L250-253）；返回退订函数。 */
+  /** Subscribe to events (Pi L250-253); returns an unsubscribe function. */
   subscribe(listener: AgentEventSink): () => void {
     this.listeners.add(listener);
     return () => {
@@ -67,12 +67,12 @@ export class Agent {
     };
   }
 
-  /** 公开状态（Pi L260，getter 本体；JSDoc 起 L255）。 */
+  /** Public state (Pi L260, the getter body; JSDoc starts at L255). */
   get state(): AgentState {
     return this._state;
   }
 
-  /** 发起一次 prompt（Pi L350-356：并发保护 + runAgentLoop 接线）。 */
+  /** Start a prompt (Pi L350-356: concurrency guard + wiring to runAgentLoop). */
   async prompt(input: string | Message): Promise<Message[]> {
     if (this.activeRun) {
       throw new Error("Agent is already processing a prompt; wait for it to finish");
@@ -90,7 +90,7 @@ export class Agent {
     }
   }
 
-  /** 从当前会话继续（Pi L361-410：末条必须是 user/toolResult，否则抛错）。 */
+  /** Continue from the current session (Pi L361-410: the last message must be user/toolResult, otherwise throws). */
   async continue(): Promise<Message[]> {
     if (this.activeRun) {
       throw new Error("Agent is already processing a prompt; wait for it to finish");
@@ -114,7 +114,7 @@ export class Agent {
     }
   }
 
-  /** 状态 → 循环输入上下文（Pi `createContextSnapshot`）。 */
+  /** State → loop input context (Pi `createContextSnapshot`). */
   private createContext(): AgentContext {
     return {
       systemPrompt: this._state.systemPrompt,
@@ -123,12 +123,12 @@ export class Agent {
     };
   }
 
-  /** 运行生命周期：事件 → processEvents + 订阅者；isStreaming 由 run 边界控制。 */
+  /** Run lifecycle: events → processEvents + subscribers; isStreaming is controlled by the run boundaries. */
   private async runWithLifecycle(
     start: (emit: AgentEventSink) => Promise<Message[]>,
   ): Promise<Message[]> {
     this._state.isStreaming = true;
-    // 每次 run 开始时清理上一轮的运行时状态（errorMessage 泄漏、幽灵 pendingToolCalls）
+    // at the start of each run, clear the runtime state left over from the previous one (leaked errorMessage, ghost pendingToolCalls)
     this._state.errorMessage = undefined;
     this._state.pendingToolCalls = new Set<string>();
     try {
@@ -139,19 +139,19 @@ export class Agent {
         }
       });
     } catch (error) {
-      // Pi handleRunFailure（agent.ts L512-526）：异常不静默吞掉也不外抛，
-      // 失败消息入历史 + errorMessage 设置（错误可观测、末条 assistant 使 continue 约束生效）
+      // Pi handleRunFailure (agent.ts L512-526): an exception is neither silently swallowed nor rethrown;
+      // the failure message goes into history + errorMessage is set (the error is observable, and the trailing assistant makes the continue constraint apply)
       await this.handleRunFailure(error);
       return [];
     } finally {
       this._state.isStreaming = false;
       this._state.streamingMessage = undefined;
-      // Pi finishRun（L528-536）：finally 清空 pendingToolCalls（run 异常击穿后无幽灵残留）
+      // Pi finishRun (L528-536): finally clears pendingToolCalls (no ghost leftovers after an exception breaks through the run)
       this._state.pendingToolCalls = new Set<string>();
     }
   }
 
-  /** 运行失败 → 失败消息 + 事件（Pi handleRunFailure L512-526；直接走 processEvents，不经 listeners）。 */
+  /** Run failure → failure message + events (Pi handleRunFailure L512-526; goes straight through processEvents, not through listeners). */
   private async handleRunFailure(error: unknown): Promise<void> {
     const failureMessage: AssistantMessage = {
       role: "assistant",
@@ -165,8 +165,8 @@ export class Agent {
   }
 
   /**
-   * 事件 → 状态机（Pi L540-580 精简）。
-   * 唯一入口：所有状态变化都在这里发生，外部只能读 state。
+   * Events → state machine (a trimmed-down Pi L540-580).
+   * Single entry point: every state change happens here; outside code can only read state.
    */
   private async processEvents(event: AgentEvent): Promise<void> {
     switch (event.type) {

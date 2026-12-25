@@ -1,7 +1,7 @@
 /**
- * 教学扩展：guard 拦截（Intercept 能力）。
- * 订阅 tool_call 事件，危险工具（delete_file）直接 block（Pi permission-gate 的最小版，
- * 完整案例在 11 章 Extension Composition）。
+ * Teaching extension: guard interception (the Intercept capability).
+ * Subscribes to the tool_call event and blocks dangerous tools (delete_file) outright (a minimal version of Pi's permission-gate;
+ * the full case study is in Chapter 11, Extension Composition).
  */
 import type { ExtensionAPI } from "../src/extension-api.ts";
 

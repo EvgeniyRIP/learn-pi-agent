@@ -1,6 +1,6 @@
 /**
- * 00 章共享基座：演示工具集（echo + calculator），供全部章节复用。
- * Pi 锚点：工具即 `context.tools` 数组（types.ts L418），查找在 `prepareToolCall` L607。
+ * Chapter 00 shared foundation: the demo tool set (echo + calculator), reused by all chapters.
+ * Pi anchor: tools are the `context.tools` array (types.ts L418); lookup happens in `prepareToolCall` L607.
  */
 import type { Tool } from "./types.ts";
 

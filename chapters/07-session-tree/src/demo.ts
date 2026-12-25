@@ -1,11 +1,11 @@
 /**
- * 真实 API 演示：Agent 封装 + Entry 树会话（07 章 Phase 2）。
- * 流程：分支 A 提问 → resetLeaf（Pi navigateTree 对 root user 的语义：重写首条提问 = leaf 移到其 parent）
- * → 分支 B 全新根提问 → 结构断言 → 文件恢复（leaf = 分支 B）→ branch-at 切回分支 A 继续 → 打印树。
- * 原语选择锚定 Pi 产品层语义（agent-session.ts L3208-3249）：
- * 重写一条 user 提问用 resetLeaf（root 特例）；从 assistant/toolResult 等已有状态继续用 branch。
- * 前置条件：可用的 LLM API 凭据；模型经环境变量 CLAUDE_MODEL 指定。
- * 运行：npm run demo
+ * Real API demo: the Agent wrapper + the Entry tree session (Chapter 07 Phase 2).
+ * Flow: ask on branch A → resetLeaf (Pi navigateTree semantics for a root user: rewriting the first question = moving the leaf to its parent)
+ * → ask on branch B as a brand-new root → structural assertions → restore from file (leaf = branch B) → branch-at back to branch A and continue → print the tree.
+ * The choice of primitives is anchored to Pi's product-layer semantics (agent-session.ts L3208-3249):
+ * rewriting a user question uses resetLeaf (the root special case); continuing from existing state such as assistant/toolResult uses branch.
+ * Prerequisites: valid LLM API credentials; the model is set via the CLAUDE_MODEL environment variable.
+ * Run: npm run demo
  */
 import { AnthropicLlmAdapter, createCalculatorTool } from "../../00-minimal-llm-call/src/index.ts";
 import type { Message } from "../../00-minimal-llm-call/src/index.ts";
@@ -17,7 +17,7 @@ import { TreeSession, type Entry, type MessageEntry, type TreeNode } from "./ses
 const SESSION_FILE = "/tmp/learn-pi-agent-demo-session-tree.jsonl";
 const HEADER = { version: 2 as const, systemPrompt: "You are a calculation assistant. Keep your answers concise.", model: "" };
 
-/** 一次完整回合：以当前分支路径为 initialMessages 重建 Agent，结束后把新消息写进树并落盘。 */
+/** One complete turn: rebuild the Agent with the current branch path as initialMessages, then write the new messages into the tree and persist them. */
 async function runTurn(tree: TreeSession, input: string): Promise<void> {
   const agent = new Agent({
     systemPrompt: HEADER.systemPrompt,
@@ -39,7 +39,7 @@ async function runTurn(tree: TreeSession, input: string): Promise<void> {
   appendEntries(SESSION_FILE, HEADER, entries);
 }
 
-/** 树结构文本渲染（缩进 + leaf 标记）。 */
+/** Text rendering of the tree structure (indentation + leaf marker). */
 function renderTree(tree: TreeSession, node: TreeNode, depth: number, out: string[]): void {
   const e = node.entry;
   const label =
@@ -53,7 +53,7 @@ function renderTree(tree: TreeSession, node: TreeNode, depth: number, out: strin
   }
 }
 
-/** 程序化断言：demo 自带结构自检，失败即抛错退出（不依赖具体模型文本或固定 entry 数量）。 */
+/** Programmatic assertions: the demo ships with its own structural self-check and throws on failure (independent of specific model text or a fixed entry count). */
 function check(condition: boolean, label: string): void {
   if (!condition) {
     throw new Error(`structural assertion failed: ${label}`);
@@ -75,7 +75,7 @@ async function main(): Promise<void> {
   console.log("=== Session: Entry tree (branch A / fresh branch B / branch-at continue / restore) ===");
   const tree = new TreeSession();
 
-  // 分支 A：提问，记录 root 与最新回复（后者是 branch-at 的合法目标：非 user entry）
+  // branch A: ask a question, record the root and the latest reply (the latter is a valid branch-at target: a non-user entry)
   console.log("\n[Branch A] First question:");
   await runTurn(tree, "Please compute: what is 12 + 30?");
   const branchARootId = tree.getBranch()[0].id;
@@ -83,8 +83,8 @@ async function main(): Promise<void> {
   const branchAPathIds = tree.getBranch().map((e) => e.id);
   const entriesBeforeReset = tree.getEntries().length;
 
-  // 全新问题：Pi navigateTree 对 user 目标 = leaf 移到 target.parentId（root user → null），文本进编辑器重写。
-  // 教学没有 editor 编排，用 resetLeaf() 表达同一语义——分支 B 不共享 A 的 root user。
+  // brand-new question: Pi navigateTree for a user target = move the leaf to target.parentId (root user → null), and the text goes into the editor for rewriting.
+  // the course has no editor orchestration, so resetLeaf() expresses the same semantics: branch B does not share A's root user.
   console.log("\n[Branch B] Fresh question (resetLeaf, does not share A's root user):");
   tree.resetLeaf();
   check(tree.getLeafId() === null, "leaf is empty after resetLeaf");
@@ -100,7 +100,7 @@ async function main(): Promise<void> {
   check(tree.getBranch(branchAReplyId).map((e) => e.id).join() === branchAPathIds.join(), "Branch A's original path can still be fully rebuilt");
   check(tree.getEntries().length === entriesBeforeReset + branchBPathIds.length, "Branches A and B live in the same append-only entry set");
 
-  // 落盘 → 恢复：leaf = 最后 append 的分支 B
+  // persist → restore: leaf = branch B, the last one appended
   const loaded = loadTree(SESSION_FILE);
   if (!loaded) {
     throw new Error("session restore failed");
@@ -110,13 +110,13 @@ async function main(): Promise<void> {
   check(loaded.tree.getBranch().map((e) => e.id).join() === branchBPathIds.join(), "after restore, rebuild = branch B's path only");
   check(loaded.tree.getBranch(branchAReplyId).map((e) => e.id).join() === branchAPathIds.join(), "old branch A can still be rebuilt via its leaf id");
 
-  // 切回分支 A 继续：目标是 assistant 回复（非 user entry）→ branch AT，目标保留在新路径中
+  // switch back to branch A and continue: the target is an assistant reply (a non-user entry) → branch AT, the target stays on the new path
   console.log("\n[Branch A] branch-at continue (target is the assistant reply):");
   tree.branch(branchAReplyId);
   await runTurn(tree, "Great, now compute: what is 5 * 3?");
   check(tree.getBranch(branchBLeafId).map((e) => e.id).join() === branchBPathIds.join(), "after continuing branch A, branch B's path is untouched");
 
-  // 树结构与 leaf（双根并存：分支 A 根 + 分支 B 根）
+  // tree structure and leaf (two roots side by side: branch A root + branch B root)
   const out: string[] = [];
   for (const node of tree.getTree()) {
     renderTree(tree, node, 0, out);
@@ -128,7 +128,7 @@ async function main(): Promise<void> {
 
 main()
   .finally(() => {
-    clearSession(SESSION_FILE); // finally 先于 catch，保证失败路径也清理会话文件
+    clearSession(SESSION_FILE); // finally runs before catch, so the session file is cleaned up on the failure path too
   })
   .catch((error: unknown) => {
     console.error("\nDemo failed:", error instanceof Error ? error.message : String(error));

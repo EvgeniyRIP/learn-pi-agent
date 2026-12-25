@@ -4,8 +4,8 @@ import { useData } from "vitepress";
 import { onBeforeUnmount, onMounted, ref } from "vue";
 
 /**
- * 主题布局包装：在默认 Layout 上注入章节阅读进度条（顶部 2px 品牌色）。
- * 仅在章节页渲染；首页与列表页不出现。
+ * Theme layout wrapper: injects a chapter reading-progress bar (2px brand-colored bar at the top) into the default Layout.
+ * Rendered only on chapter pages; it does not appear on the home page or list pages.
  */
 const { Layout } = DefaultTheme;
 const { page } = useData();

@@ -1,14 +1,14 @@
 /**
- * 教学最小 bash 工具（11 章案例的拦截对象；完整产品工具集在 12 章）。
+ * A minimal teaching bash tool (the interception target of the Chapter 11 case studies; the full product tool set is in Chapter 12).
  *
- * 设计要点：bash 工具本身**不设防**（执行任意命令）。这正是教学点：
- * 权限策略不在工具里，在扩展里（permission-gate / plan-mode 在 execute 前拦截）。
- * 危险命令（rm -rf 等）在教学中从不真执行：demo/测试只发安全命令，危险命令一律被拦截。
+ * Design point: the bash tool itself is **unguarded** (it runs arbitrary commands). That is exactly the teaching point:
+ * permission policy does not live in the tool but in extensions (permission-gate / plan-mode intercept before execute).
+ * Dangerous commands (rm -rf, etc.) are never actually executed in this course: the demo/tests only send safe commands, and dangerous ones are always intercepted.
  */
 import { execFileSync } from "node:child_process";
 import type { Tool } from "../../00-minimal-llm-call/src/index.ts";
 
-/** 创建 bash 工具（Pi harness/tools/bash.ts 的教学最小版，12 章做完整版）。 */
+/** Creates the bash tool (a minimal teaching version of Pi harness/tools/bash.ts; Chapter 12 builds the full version). */
 export function createBashTool(): Tool<{ command: string }> {
   return {
     name: "bash",

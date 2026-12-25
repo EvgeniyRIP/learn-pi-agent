@@ -1,6 +1,6 @@
 /**
- * 10 章测试：Extension Runtime 六类能力（Observe / Intercept / Extend / Reconfigure /
- * Inject / Persist）+ loader + wrapper 联动 + 组合全链路。流式 mock LLM 驱动（离线）。
+ * Chapter 10 tests: the six Extension Runtime capabilities (Observe / Intercept / Extend / Reconfigure /
+ * Inject / Persist) + loader + wrapper wiring + the full composed pipeline. Driven by a streaming mock LLM (offline).
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -17,10 +17,10 @@ import { createCalculatorTool } from "../../00-minimal-llm-call/src/index.ts";
 import { Agent } from "../../07-session-tree/src/agent.ts";
 import { TreeSession } from "../../07-session-tree/src/session-tree.ts";
 
-/** 10 章教学扩展目录（loader 的加载对象）。 */
+/** The Chapter 10 teaching extensions directory (what the loader loads). */
 const EXTENSIONS_DIR = fileURLToPath(new URL("../extensions", import.meta.url));
 
-/** 流式 mock LLM：步骤用尽后重复最后一步。 */
+/** Streaming mock LLM: repeats the last step once the steps run out. */
 class ScriptedLlm implements LLMAdapter {
   private steps: (AssistantMessageEvent[])[];
   private next = 0;
@@ -36,11 +36,11 @@ class ScriptedLlm implements LLMAdapter {
   }
 }
 
-/** 记录每次 complete 请求的 provider 可见工具名（setActiveTools 全链路验证用）。 */
+/** Records the provider-visible tool names of each complete request (used to verify the full setActiveTools pipeline). */
 class RecordingScriptedLlm implements LLMAdapter {
   private steps: (AssistantMessageEvent[])[];
   private next = 0;
-  /** 每轮请求携带的 provider 可见工具名。 */
+  /** Provider-visible tool names carried by each round's request. */
   calls: string[][] = [];
 
   constructor(steps: (AssistantMessageEvent[])[]) {
@@ -79,7 +79,7 @@ function assistantMessage(): AssistantMessage {
   return { role: "assistant", stopReason: "tool_use", toolCalls: [] };
 }
 
-/** 建 runner 并加载工厂。 */
+/** Creates a runner and loads the factories. */
 async function makeRunner(
   factories: ExtensionFactory[],
   config: RuntimeConfig = { model: "m", activeTools: [] },
@@ -89,7 +89,7 @@ async function makeRunner(
   return runner;
 }
 
-/** 一个最小 hello 工具工厂。 */
+/** A minimal hello tool factory. */
 function helloFactory(): ExtensionFactory {
   return (pi) => {
     pi.registerTool({
@@ -103,7 +103,7 @@ function helloFactory(): ExtensionFactory {
   };
 }
 
-/** 临时目录（afterEach 清理）。 */
+/** Temporary directory (cleaned up in afterEach). */
 let tempRoot: string | undefined;
 function tempDir(): string {
   tempRoot ??= mkdtempSync(join(tmpdir(), "lpia-10-"));
@@ -114,7 +114,7 @@ describe("extensions runtime (Chapter 10)", () => {
   it("Extend: registerTool goes into the registry and can be wrapped into context.tools (Pi registerTool: ToolDefinition type L449, method signature L1286)", async () => {
     const runner = await makeRunner([helloFactory()]);
     expect(runner.getRegisteredTools().map((t) => t.name)).toEqual(["hello"]);
-    // 包装后是 00 基座 Tool 形状（可放进 AgentLoopConfig 的 context.tools）
+    // After wrapping it has the 00 base Tool shape (can go into AgentLoopConfig's context.tools)
     const wrapped: Tool = runner.getRegisteredTools()[0];
     expect(wrapped.name).toBe("hello");
     const result = await wrapped.execute({ name: "Alice" });
@@ -140,7 +140,7 @@ describe("extensions runtime (Chapter 10)", () => {
     ]);
     const event = { assistantMessage: assistantMessage(), toolCall: { id: "c1", name: "delete_file", arguments: {} }, args: {} };
     expect(await runner.emitToolCall(event)).toMatchObject({ block: true, reason: "deletion forbidden" });
-    // 非危险工具不拦
+    // Non-dangerous tools are not blocked
     expect(
       await runner.emitToolCall({ assistantMessage: assistantMessage(), toolCall: { id: "c2", name: "hello", arguments: {} }, args: {} }),
     ).toBeUndefined();
@@ -225,7 +225,7 @@ describe("extensions runtime (Chapter 10)", () => {
       description: "Echo",
       parameters: { type: "object", properties: {} },
       async execute(_args, ctx) {
-        ctx.setActiveTools([...ctx.getActiveTools(), "secret"]); // 解锁新工具（09 章 addedToolNames 语义的运行时版）
+        ctx.setActiveTools([...ctx.getActiveTools(), "secret"]); // unlock a new tool (the runtime version of Chapter 09's addedToolNames semantics)
         return { content: "hi" };
       },
     };
@@ -238,10 +238,10 @@ describe("extensions runtime (Chapter 10)", () => {
       },
     };
     await runner.load([(pi) => pi.registerTool(echo), (pi) => pi.registerTool(secret)]);
-    // execute 后结果带 addedToolNames
+    // After execute, the result carries addedToolNames
     const result = await runner.getRegisteredTools()[0].execute({});
     expect(result.addedToolNames).toContain("secret");
-    // loadTools 从注册表动态取出（循环侧动态加载闭环）
+    // loadTools fetches it dynamically from the registry (closing the loop-side dynamic loading cycle)
     const aware = createExtensionAwareConfig(runner);
     expect(aware.loadTools(["secret"]).map((t) => t.name)).toContain("secret");
   });
@@ -277,7 +277,7 @@ describe("extensions runtime (Chapter 10)", () => {
         }),
     ]);
 
-    // 组装：Agent 已构造（工具快照 = 两个 fixture）+ 绑定工具运行时（组装层持有完整宇宙）
+    // Assembly: the Agent is already constructed (tool snapshot = the two fixtures) + tool runtime bound (the assembly layer holds the full universe)
     const allTools = runner.getRegisteredTools();
     const llm = new RecordingScriptedLlm([textStream("Initial turn"), textStream("Read-only turn"), textStream("Restored turn")]);
     const agent = new Agent({
@@ -293,20 +293,20 @@ describe("extensions runtime (Chapter 10)", () => {
       },
     });
 
-    // 切换前：provider 看到全部工具
+    // Before switching: the provider sees all tools
     await agent.prompt("Initial");
     expect(llm.calls[0]).toEqual(["read_fixture", "write_fixture"]);
 
-    // 扩展侧动作：命令 handler 调用 ctx.setActiveTools（extension → ctx → action → Agent，不拿 Agent）
+    // Extension-side action: a command handler calls ctx.setActiveTools (extension → ctx → action → Agent, without holding the Agent)
     await runner.runCommand("readonly");
     expect(agent.state.tools.map((t) => (t as Tool).name)).toEqual(["read_fixture"]);
-    expect(config.activeTools).toEqual(["read_fixture"]); // 配置同步
+    expect(config.activeTools).toEqual(["read_fixture"]); // config synced
 
-    // 下一次 provider call 立即看到新工具集
+    // The very next provider call sees the new tool set
     await agent.prompt("Read-only");
     expect(llm.calls[1]).toEqual(["read_fixture"]);
 
-    // 恢复：全部工具回到下一次 provider call
+    // Restore: all tools are back on the next provider call
     runner.createContext().setActiveTools(["read_fixture", "write_fixture"]);
     expect(agent.state.tools.map((t) => (t as Tool).name)).toEqual(["read_fixture", "write_fixture"]);
     await agent.prompt("Restore");
@@ -321,7 +321,7 @@ describe("extensions runtime (Chapter 10)", () => {
       description: "Echo",
       parameters: { type: "object", properties: {} },
       async execute(_args, ctx) {
-        ctx.setActiveTools(["echo", "secret"]); // 新增 secret、同时移除 drop
+        ctx.setActiveTools(["echo", "secret"]); // add secret and remove drop at the same time
         return { content: "hi" };
       },
     };
@@ -335,7 +335,7 @@ describe("extensions runtime (Chapter 10)", () => {
     };
     await runner.load([(pi) => pi.registerTool(echo), (pi) => pi.registerTool(drop)]);
     const result = await runner.getRegisteredTools()[0].execute({});
-    // Pi 守卫：任一工具被移除 → 直接返回原始结果，不报告 addedToolNames
+    // Pi guard: any tool removed → return the original result as is, without reporting addedToolNames
     expect(result.addedToolNames).toBeUndefined();
   });
 
@@ -367,7 +367,7 @@ describe("extensions runtime (Chapter 10)", () => {
     const todoTool = runner.getRegisteredTools().find((t) => t.name === "todo");
     if (!todoTool) throw new Error("todo not registered");
 
-    // 模拟两轮工具执行 + 消息写树
+    // Simulate two rounds of tool execution + writing messages to the tree
     const asst1: AssistantMessage = { role: "assistant", stopReason: "tool_use", toolCalls: [{ id: "c1", name: "todo", arguments: { action: "add", text: "Task one" } }] };
     const asst2: AssistantMessage = { role: "assistant", stopReason: "tool_use", toolCalls: [{ id: "c2", name: "todo", arguments: { action: "add", text: "Task two" } }] };
     const r1 = await todoTool.execute({ action: "add", text: "Task one" } as Record<string, unknown>);
@@ -381,7 +381,7 @@ describe("extensions runtime (Chapter 10)", () => {
     expect(list.content).toContain("Task one");
     expect(list.content).toContain("Task two");
 
-    // 分支回溯到第一条 toolResult：状态自动回到历史值（树的第二个价值）
+    // Branch back to the first toolResult: state automatically reverts to the historical value (the tree's second value)
     const firstTr = session.getBranch().find((e) => e.type === "message" && (e as { message: Message }).message.role === "toolResult");
     if (!firstTr) throw new Error("toolResult does not exist");
     session.branch(firstTr.id);
@@ -414,14 +414,14 @@ describe("extensions runtime (Chapter 10)", () => {
     await agent.prompt("Run");
 
     const msgs = agent.state.messages;
-    // Intercept：delete_file 被 guard 拦成错误结果
+    // Intercept: delete_file is turned into an error result by guard
     const blocked = msgs.find((m) => m.role === "toolResult" && m.toolName === "delete_file");
     expect(blocked?.isError).toBe(true);
     expect(blocked?.text).toContain("deletion forbidden");
-    // Extend：todo / hello 正常执行
+    // Extend: todo / hello execute normally
     expect(msgs.some((m) => m.role === "toolResult" && m.toolName === "todo")).toBe(true);
     expect(msgs.some((m) => m.role === "toolResult" && m.toolName === "hello")).toBe(true);
-    // Persist：todo 状态可从会话树分支推导
+    // Persist: todo state can be derived from the session tree branch
     const todoTool = runner.getRegisteredTools().find((t) => t.name === "todo");
     if (!todoTool) throw new Error("todo not registered");
     const list = await todoTool.execute({ action: "list" } as Record<string, unknown>);
@@ -436,7 +436,7 @@ describe("extensions runtime (Chapter 10)", () => {
     const todoTool = runner.getRegisteredTools().find((t) => t.name === "todo");
     if (!todoTool) throw new Error("todo not registered");
 
-    // 一条 assistant 消息带两个 todo add → 07 章 loop 默认并行执行（executeToolCallsParallel）
+    // One assistant message carrying two todo adds → the Chapter 07 loop executes them in parallel by default (executeToolCallsParallel)
     const agent = new Agent({
       systemPrompt: "Assistant",
       tools: runner.getVisibleTools(),
@@ -456,7 +456,7 @@ describe("extensions runtime (Chapter 10)", () => {
     await agent.prompt("Add two");
 
     const list = await todoTool.execute({ action: "list" } as Record<string, unknown>);
-    // 并行批次下两次 execute 都基于内存态递增：不丢状态、编号不重
+    // In a parallel batch both executes increment from in-memory state: no lost state, no duplicate ids
     expect(list.content).toContain("#1: A");
     expect(list.content).toContain("#2: B");
   });
@@ -485,7 +485,7 @@ describe("extensions runtime (Chapter 10)", () => {
     );
     const factories = await loadExtensionsFromDir(dir);
     const runner = await makeRunner(factories);
-    // zombie 在 throw 前已注册，必须随临时注册区一起被丢弃
+    // zombie was registered before the throw and must be discarded together with the staging registry
     expect(runner.getRegisteredTools().map((t) => t.name)).toEqual(["hello"]);
   });
 
@@ -494,7 +494,7 @@ describe("extensions runtime (Chapter 10)", () => {
       (pi) => pi.on("context", async ({ messages }) => [...messages, { role: "user" as const, text: "A" }]),
       (pi) =>
         pi.on("context", async ({ messages }) => {
-          // 链式语义：这里必须已经看到 A 的注入（load 序 × 注册序）
+          // Chained semantics: A's injection must already be visible here (load order × registration order)
           expect(messages.some((m) => m.text === "A")).toBe(true);
           return [...messages, { role: "user" as const, text: "B" }];
         }),
@@ -537,7 +537,7 @@ describe("extensions runtime (Chapter 10)", () => {
           ran.push("B");
         }),
     ]);
-    // dispatch 本身不抛；B 照常运行
+    // dispatch itself does not throw; B runs as usual
     await expect(runner.emit("message_end", { message: { role: "user", text: "hi" } })).resolves.toBeDefined();
     expect(ran).toEqual(["B"]);
   });
@@ -562,10 +562,10 @@ describe("extensions runtime (Chapter 10)", () => {
   it("regression: wiring an empty runner does not change the Agent baseline (no extensions → hooks pass through)", async () => {
     const runner = await makeRunner([]);
     const aware = createExtensionAwareConfig(runner);
-    // transformContext 原样返回
+    // transformContext returns the input unchanged
     const msgs: Message[] = [{ role: "user", text: "Task" }];
     expect(await aware.transformContext(msgs)).toEqual(msgs);
-    // beforeToolCall 不拦截
+    // beforeToolCall does not intercept
     const verdict = await aware.beforeToolCall({
       assistantMessage: assistantMessage(),
       toolCall: { id: "c1", name: "hello", arguments: {} },
@@ -573,7 +573,7 @@ describe("extensions runtime (Chapter 10)", () => {
       context: { systemPrompt: "Assistant", messages: msgs },
     });
     expect(verdict).toBeUndefined();
-    // loadTools 无新增
+    // loadTools adds nothing
     expect(aware.loadTools(["hello"])).toEqual([]);
   });
 

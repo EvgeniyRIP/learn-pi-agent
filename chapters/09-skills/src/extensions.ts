@@ -1,40 +1,40 @@
 /**
- * Chapter 09 的最小扩展点：让能力以数据进入 Harness。
+ * The minimal extension points of Chapter 09: letting capabilities enter the Harness as data.
  *
- * 1. **Skill**（Pi harness/types.ts L46-56）：name/description/content/filePath。
- *    content 只存在于技能文件里，系统提示词只列目录（name/description/location），
- *    模型匹配描述后用 read 工具按需读取（Pi system-prompt.ts L3-25 的机制）。
- * 2. **formatSkillsForSystemPrompt**（Pi harness/system-prompt.ts）：目录块。
- *    教学简化：属性格式 `<skill name=… location=…>`（Pi 为子元素格式）、无 XML 转义。
- * 3. **readSkillContent / loadSkillFromFile**（Pi harness/skills.ts L50-76）：按需读取技能文件。
- *    教学简化：直接读文件，不做目录扫描/frontmatter/ignore 解析。
- * 4. **formatSkillInvocation**（Pi harness/skills.ts L38-41）：读取后注入的完整技能块。
- * 5. **addedToolNames**（Pi types.ts L368-369 + ToolResultMessage 注释）：工具结果引入新工具
- *    （配 00 基座的 loadTools 钩子与循环侧动态合并）。
+ * 1. **Skill** (Pi harness/types.ts L46-56): name/description/content/filePath.
+ *    content exists only in the skill file; the system prompt lists only the catalog (name/description/location),
+ *    and once the model matches a description it reads the file on demand with the read tool (the mechanism of Pi system-prompt.ts L3-25).
+ * 2. **formatSkillsForSystemPrompt** (Pi harness/system-prompt.ts): the catalog block.
+ *    Teaching simplification: attribute format `<skill name=… location=…>` (Pi uses child elements), no XML escaping.
+ * 3. **readSkillContent / loadSkillFromFile** (Pi harness/skills.ts L50-76): reads the skill file on demand.
+ *    Teaching simplification: reads the file directly, with no directory scanning/frontmatter/ignore parsing.
+ * 4. **formatSkillInvocation** (Pi harness/skills.ts L38-41): the full skill block injected after reading.
+ * 5. **addedToolNames** (Pi types.ts L368-369 + the ToolResultMessage comment): tool results bring in new tools
+ *    (paired with the loadTools hook from the 00 base and the dynamic merge on the loop side).
  *
- * 加上 00 基座的 uiOnly 消息过滤（Pi 注释示例：Filter out UI-only messages），
- * 09 章覆盖三种扩展形态：消息模型扩展、提示词扩展、工具集扩展。
+ * Together with the uiOnly message filtering from the 00 base (Pi comment example: Filter out UI-only messages),
+ * Chapter 09 covers three forms of extension: message model extension, prompt extension, and tool set extension.
  */
 import { readFileSync } from "node:fs";
 import type { Tool } from "../../00-minimal-llm-call/src/index.ts";
 
-/** 技能：Pi `Skill`（harness/types.ts L46-56）的教学子集（4 字段，disableModelInvocation 不教）。 */
+/** Skill: a teaching subset of Pi's `Skill` (harness/types.ts L46-56) (4 fields; disableModelInvocation is not taught). */
 export interface Skill {
-  /** 稳定的技能名（模型可见列表用）。 */
+  /** Stable skill name (used in the model-visible list). */
   name: string;
-  /** 何时使用该技能的简短说明（模型据此决定是否读取）。 */
+  /** A short description of when to use the skill (the model uses it to decide whether to read the file). */
   description: string;
-  /** 完整技能指令（加载自技能文件；不注入系统提示词）。 */
+  /** Full skill instructions (loaded from the skill file; not injected into the system prompt). */
   content: string;
-  /** 技能文件位置：目录块里的 location，模型按此读取（Pi filePath）。 */
+  /** Skill file location: the location in the catalog block, which the model uses to read it (Pi filePath). */
   filePath: string;
 }
 
 /**
- * 技能 → 系统提示词目录块（Pi `formatSkillsForSystemPrompt`，system-prompt.ts L3-25）。
- * 与 Pi 对齐的机制：只列 name/description/location，content 留在技能文件里，
- * 模型匹配描述后按需读取（Pi L9 指令：Read the full skill file when the task matches its description）。
- * 教学简化：属性格式（Pi 子元素格式）、无 XML 转义。
+ * Skills → the system prompt catalog block (Pi `formatSkillsForSystemPrompt`, system-prompt.ts L3-25).
+ * Mechanism aligned with Pi: lists only name/description/location, content stays in the skill file,
+ * and the model reads it on demand once it matches a description (Pi L9 instruction: Read the full skill file when the task matches its description).
+ * Teaching simplification: attribute format (Pi uses child elements), no XML escaping.
  */
 export function formatSkillsForSystemPrompt(skills: Skill[]): string {
   if (skills.length === 0) {
@@ -54,28 +54,28 @@ export function formatSkillsForSystemPrompt(skills: Skill[]): string {
   return lines.join("\n");
 }
 
-/** 按需读取技能文件（Pi：技能是文件，模型匹配描述后用工具读取；教学版直接读文件）。 */
+/** Read a skill file on demand (Pi: skills are files that the model reads with a tool once it matches a description; the teaching version reads the file directly). */
 export function readSkillContent(filePath: string): string {
   return readFileSync(filePath, "utf-8");
 }
 
 /**
- * 从技能文件加载技能：content = 文件正文（Pi `loadSkills` 的最小版；
- * 目录扫描/SKILL.md/frontmatter/ignore 等文件发现细节不教）。
+ * Load a skill from a skill file: content = the file body (a minimal version of Pi `loadSkills`;
+ * file discovery details such as directory scanning/SKILL.md/frontmatter/ignore are not taught).
  */
 export function loadSkillFromFile(filePath: string, name: string, description: string): Skill {
   return { name, description, content: readSkillContent(filePath), filePath };
 }
 
-/** 技能调用块（Pi `formatSkillInvocation`，skills.ts L38-41）：读取后注入的完整指令格式。
- * 与 Pi 对齐：additionalInstructions 用真值判定（传 "" 不追加，skills.ts L40）；
- * 剪裁：Pi 块内含 references 引导行（L39 References are relative to...），教学不解析相对引用。 */
+/** Skill invocation block (Pi `formatSkillInvocation`, skills.ts L38-41): the full instruction format injected after reading.
+ * Aligned with Pi: additionalInstructions is checked for truthiness (passing "" appends nothing, skills.ts L40);
+ * Trimmed: Pi's block includes a references hint line (L39 References are relative to...); the course does not resolve relative references. */
 export function formatSkillInvocation(skill: Skill, additionalInstructions?: string): string {
   const block = `<skill name="${skill.name}" location="${skill.filePath}">\n${skill.content}\n</skill>`;
   return additionalInstructions ? `${block}\n\n${additionalInstructions}` : block;
 }
 
-/** 简易工具注册表：供 loadTools 钩子实现使用（name → Tool）。 */
+/** Simple tool registry: used by loadTools hook implementations (name → Tool). */
 export function createToolRegistry(initial: Tool[]): { find: (name: string) => Tool | undefined; load: (names: string[]) => Tool[] } {
   const tools = new Map(initial.map((t) => [t.name, t]));
   return {

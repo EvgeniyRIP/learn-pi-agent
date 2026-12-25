@@ -1,10 +1,10 @@
 /**
- * 真实 API 演示：Steering & Follow-up——双层循环。
- * steering 与 follow-up 由脚本化提供者模拟（config 钩子，Pi 的机制就是钩子）。
- * steering 在第 2 次轮询返回（初始取点为空 → 第 1 个回合完整结束后取到）——
- * 展示的是「运行中到达、回合之间生效」的 steering，而非运行前已排队的消息。
- * 前置条件：可用的 LLM API 凭据；模型经环境变量 CLAUDE_MODEL 指定。
- * 运行：npm run demo
+ * Real API demo: Steering & Follow-up - the two-level loop.
+ * Steering and follow-up are simulated by scripted providers (config hooks; Pi's mechanism is exactly hooks).
+ * Steering is returned on the 2nd poll (the initial poll is empty → it is picked up after the 1st turn fully completes) -
+ * this shows steering that "arrives during the run and takes effect between turns", not messages queued before the run.
+ * Prerequisites: usable LLM API credentials; the model is set via the CLAUDE_MODEL environment variable.
+ * Run: npm run demo
  */
 import { AnthropicLlmAdapter, createCalculatorTool, createEchoTool } from "../../00-minimal-llm-call/src/index.ts";
 import type { AgentLoopConfig } from "../../00-minimal-llm-call/src/index.ts";
@@ -20,10 +20,10 @@ async function main(): Promise<void> {
   let followUpCalls = 0;
   const config: AgentLoopConfig = {
     model,
-    // 模拟用户在 agent 执行中发来消息（运行中注入）。
-    // 第 1 次是初始取点（run 开始前，无消息）；第 2 次在首个回合完整结束后取到——
-    // 消息在下一回合开头注入（回合之间生效，不打断当前回合的工具执行）。
-    // 契约：无消息时必须返回 []（Pi types.ts L242-243），否则内层循环不停
+    // Simulate the user sending a message while the agent is running (injection during the run).
+    // The 1st call is the initial poll (before the run starts, no messages); the 2nd is picked up after the first turn fully completes -
+    // the message is injected at the start of the next turn (takes effect between turns, without interrupting the current turn's tool execution).
+    // Contract: must return [] when there are no messages (Pi types.ts L242-243), otherwise the inner loop never stops
     getSteeringMessages: async () => {
       steeringCalls++;
       if (steeringCalls === 2) {
@@ -32,8 +32,8 @@ async function main(): Promise<void> {
       }
       return [];
     },
-    // 模拟 agent 即将退出时用户补发任务（停止后注入）。
-    // 契约：同样有界（Pi types.ts L255-256），否则外层循环不停
+    // Simulate the user sending an extra task just as the agent is about to exit (injection after stopping).
+    // Contract: likewise bounded (Pi types.ts L255-256), otherwise the outer loop never stops
     getFollowUpMessages: async () => {
       followUpCalls++;
       if (followUpCalls === 1) {

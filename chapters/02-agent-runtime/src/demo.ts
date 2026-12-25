@@ -1,8 +1,8 @@
 /**
- * 真实 API 演示：完整 Agent Runtime——事件流 + 流式逐字输出。
- * 输出层级：agent（==）/ turn（--）/ message（·，缩进 4 格）。
- * 前置条件：可用的 LLM API 凭据；模型经环境变量 CLAUDE_MODEL 指定。
- * 运行：npm run demo
+ * Real API demo: the full Agent Runtime - event stream + streaming character-by-character output.
+ * Output levels: agent (==) / turn (--) / message (·, indented by 4 spaces).
+ * Prerequisites: working LLM API credentials; the model is specified via the CLAUDE_MODEL environment variable.
+ * Run: npm run demo
  */
 import { AnthropicLlmAdapter, createDemoTools } from "../../00-minimal-llm-call/src/index.ts";
 import { agentLoop } from "./agent-loop.ts";
@@ -21,7 +21,7 @@ async function main(): Promise<void> {
     llm,
   );
 
-  // Pi 的消费方式：EventStream 是 AsyncIterable，for await 逐事件取（pi-ai event-stream.ts）
+  // Pi's way of consuming it: EventStream is an AsyncIterable, taken event by event with for await (pi-ai event-stream.ts)
   for await (const event of stream) {
     switch (event.type) {
       case "agent_start":
@@ -32,7 +32,7 @@ async function main(): Promise<void> {
         console.log("  -- turn start");
         break;
       case "message_update":
-        // 真实 adapter 只对 text_delta 产出 update（工具调用轮无增量事件，到达以 toolResult 消息为准）
+        // The real adapter only emits updates for text_delta (tool-call turns have no delta events; rely on the toolResult message for their arrival)
         if (event.message.text) {
           process.stdout.write(`\r    · ${event.message.text}`);
         }

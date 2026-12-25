@@ -1,21 +1,21 @@
 /**
- * 真实 API 演示：Session Compaction（Compaction as an Entry）。
+ * Real API demo: Session Compaction (Compaction as an Entry).
  *
- * 流程：
- * 1. scripted 长历史 U1 A1(toolCall) T1 U2(长文本) A2 U3 A3 写入 Entry 树并落盘（无 LLM）
- * 2. 压缩前先构造 Agent（initialMessages = 完整路径）——模拟「压缩发生时进程内已有 Agent」
- * 3. compactSession（真实 LLM 摘要）→ 结构断言：旧 history 不删、CompactionEntry append、context 变短
- * 4. agent.replaceMessages(重建 context)：同一进程下一次 run 即用 summary + 保留段（无需 reload）
- * 5. 新回合消息继续 append + 落盘 → loadTree → 重建结果一致（compaction 跨 run 持久）
- * 6. 简短 Branch B：从压缩前节点分叉 → 该 path 不受 compaction 影响
+ * Flow:
+ * 1. A scripted long history U1 A1(toolCall) T1 U2(long text) A2 U3 A3 is written into the Entry tree and persisted (no LLM)
+ * 2. Construct the Agent before compaction (initialMessages = full path) -- simulating "an Agent already exists in the process when compaction happens"
+ * 3. compactSession (real LLM summary) → structural assertions: old history is not deleted, CompactionEntry is appended, context gets shorter
+ * 4. agent.replaceMessages(rebuilt context): the next run in the same process uses summary + kept segment (no reload needed)
+ * 5. New-turn messages keep being appended + persisted → loadTree → the rebuilt result is identical (compaction persists across runs)
+ * 6. Short Branch B: fork from a node before compaction → that path is not affected by compaction
  *
- * 输出分三节：
- * - Persistent Session：entry 数量/父链（稳定机制，全部程序化断言）
- * - Reconstructed Context：canonical messages 组成（稳定机制，程序化断言）
- * - Model-dependent：具体摘要文本与模型回复（不做断言，仅供参考）
+ * The output has three sections:
+ * - Persistent Session: entry count/parent chain (stable mechanism, all programmatically asserted)
+ * - Reconstructed Context: composition of the canonical messages (stable mechanism, programmatically asserted)
+ * - Model-dependent: the concrete summary text and model replies (not asserted, for reference only)
  *
- * 前置条件：可用的 LLM API 凭据；模型经环境变量 CLAUDE_MODEL 指定。
- * 运行：npm run demo
+ * Prerequisites: usable LLM API credentials; the model is set via the CLAUDE_MODEL environment variable.
+ * Run: npm run demo
  */
 import { rmSync } from "node:fs";
 import { AnthropicLlmAdapter } from "../../00-minimal-llm-call/src/index.ts";
@@ -29,7 +29,7 @@ import { compactSession } from "./compaction.ts";
 const SESSION_FILE = "/tmp/learn-pi-agent-demo-compaction.jsonl";
 const HEADER = { version: 2 as const, systemPrompt: "You are a concise assistant.", model: "" };
 
-/** 记录每次 LLM 输入并转发给真实端点（输入组成是结构断言，回复文本是 Model-dependent）。 */
+/** Record every LLM input and forward it to the real endpoint (input composition is a structural assertion, reply text is Model-dependent). */
 class RecordingAdapter implements LLMAdapter {
   readonly seenInputs: Message[][] = [];
 
@@ -41,7 +41,7 @@ class RecordingAdapter implements LLMAdapter {
   }
 }
 
-/** 程序化断言：demo 自带结构自检，失败即抛错退出（不依赖具体模型文本）。 */
+/** Programmatic assertion: the demo has a built-in structural self-check; failure throws and exits (does not depend on specific model text). */
 function check(condition: boolean, label: string): void {
   if (!condition) {
     throw new Error(`structural assertion failed: ${label}`);
@@ -49,7 +49,7 @@ function check(condition: boolean, label: string): void {
   console.log(`✓ ${label}`);
 }
 
-/** 角色摘要：toolCall 的 assistant 显示为 assistant(toolCall)。 */
+/** Role summary: an assistant with toolCall is shown as assistant(toolCall). */
 function roleOf(m: Message): string {
   if (m.role === "assistant" && m.toolCalls && m.toolCalls.length > 0) {
     return "assistant(toolCall)";
@@ -65,8 +65,8 @@ async function main(): Promise<void> {
   HEADER.model = model;
 
   // ---------------------------------------------------------------------------
-  // 1. scripted 长历史（无 LLM；估算 token 1+6+1+34+1+9+1=53 > limitTokens=50，
-  //    keepRecentTokens=10 → 切点落在 U3，保留段 [U3, A3]）
+  // 1. scripted long history (no LLM; estimated tokens 1+6+1+34+1+9+1=53 > limitTokens=50,
+  //    keepRecentTokens=10 → the cut point lands on U3, kept segment [U3, A3])
   // ---------------------------------------------------------------------------
   console.log("=== Persistent Session: scripted long history (before compaction) ===");
   const tree = new TreeSession();
@@ -90,7 +90,7 @@ async function main(): Promise<void> {
   console.log(`canonical messages (${tree.buildSessionContext().length}): ${tree.buildSessionContext().map(roleOf).join(", ")}`);
 
   // ---------------------------------------------------------------------------
-  // 2. 压缩发生前进程内已有 Agent（initialMessages = 完整路径 7 条）
+  // 2. An Agent already exists in the process before compaction happens (initialMessages = full path, 7 messages)
   // ---------------------------------------------------------------------------
   const recording = new RecordingAdapter(new AnthropicLlmAdapter());
   const agent = new Agent({
@@ -103,9 +103,9 @@ async function main(): Promise<void> {
   check(agent.state.messages.length === 7, "Before compaction the Agent holds the full path of 7 messages");
 
   // ---------------------------------------------------------------------------
-  // 3. compactSession（真实 LLM 摘要）
+  // 3. compactSession (real LLM summary)
   // ---------------------------------------------------------------------------
-  console.log("\n=== Persistent Session：compaction（append CompactionEntry）===");
+  console.log("\n=== Persistent Session: compaction (append CompactionEntry) ===");
   const result = await compactSession(tree, new AnthropicLlmAdapter(), model, { limitTokens: 50, keepRecentTokens: 10 });
   if (!result) {
     throw new Error("compactSession returned null (history under the limit or summarization failed)");
@@ -126,10 +126,10 @@ async function main(): Promise<void> {
   if (!compactionEntry) {
     throw new Error("CompactionEntry missing");
   }
-  // 落盘：CompactionEntry 与普通 entry 一样追加进 session 文件（Pi AgentSession 自动持久化，教学由 demo 显式调用）
+  // Persist: the CompactionEntry is appended to the session file just like a regular entry (Pi AgentSession persists automatically; in the teaching version the demo calls it explicitly)
   appendEntries(SESSION_FILE, HEADER, [compactionEntry]);
 
-  console.log("\n=== Reconstructed Context：buildSessionContext ===");
+  console.log("\n=== Reconstructed Context: buildSessionContext ===");
   const context = result.context;
   console.log(`before: 7 messages`);
   console.log(`after:  ${context.length} messages`);
@@ -139,10 +139,10 @@ async function main(): Promise<void> {
   check(context[1].role === "user" && context[2].role === "assistant", "kept segment [U3, A3] verbatim");
 
   // ---------------------------------------------------------------------------
-  // 4. canonical state 刷新（无需 reload）：同一进程下一次 run 使用 summary + 保留段
+  // 4. canonical state refresh (no reload needed): the next run in the same process uses summary + kept segment
   // ---------------------------------------------------------------------------
   console.log("\n=== canonical state refresh (agent.replaceMessages, no reload needed) ===");
-  agent.replaceMessages(result.context); // Pi agent-session.ts L2004-2007 的 seam
+  agent.replaceMessages(result.context); // the seam of Pi agent-session.ts L2004-2007
   check(agent.state.messages.length === 3, "After replacement, Agent state = rebuilt context (3 messages)");
 
   await agent.prompt("Task 4: summarize the work we have completed so far.");
@@ -158,13 +158,13 @@ async function main(): Promise<void> {
   const reply = agent.state.messages.at(-1);
   console.log(reply?.text ?? "(none)");
 
-  // 新回合消息继续 append（首条挂在 CompactionEntry 之下）并落盘
+  // New-turn messages keep being appended (the first one hangs under the CompactionEntry) and persisted
   const newEntries = agent.state.messages.slice(3).map((m) => tree.appendMessage(m));
   check(newEntries.length === 2 && newEntries[0].parentId === compactionEntry?.id, "first entry of the new turn hangs under the CompactionEntry");
   appendEntries(SESSION_FILE, HEADER, newEntries);
 
   // ---------------------------------------------------------------------------
-  // 5. 落盘 → 恢复：reconstruction 一致（compaction 跨 run 持久）
+  // 5. Persist → restore: reconstruction is identical (compaction persists across runs)
   // ---------------------------------------------------------------------------
   console.log("\n=== Restore from file (save/load idempotent) ===");
   const loaded = loadTree(SESSION_FILE);
@@ -178,7 +178,7 @@ async function main(): Promise<void> {
   check(loaded.tree.getEntries().length === tree.getEntries().length, "after restore the full entry count matches (history still queryable)");
 
   // ---------------------------------------------------------------------------
-  // 6. Branch B：从压缩前节点分叉（不经过 CompactionEntry）
+  // 6. Branch B: fork from a node before compaction (does not go through the CompactionEntry)
   // ---------------------------------------------------------------------------
   console.log("\n=== Branch B: fork from U2 before compaction ===");
   tree.branch(u2.id);
@@ -190,7 +190,7 @@ async function main(): Promise<void> {
 
 main()
   .finally(() => {
-    rmSync(SESSION_FILE, { force: true }); // 失败路径也清理会话文件
+    rmSync(SESSION_FILE, { force: true }); // clean up the session file on the failure path too
   })
   .catch((error: unknown) => {
     console.error("\nDemo failed:", error instanceof Error ? error.message : String(error));

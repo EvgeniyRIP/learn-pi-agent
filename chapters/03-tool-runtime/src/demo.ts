@@ -1,8 +1,8 @@
 /**
- * 真实 API 演示：Tool Runtime——工具执行流水线与 tool_execution_* 事件。
- * 输出层级：agent（==）/ turn（--）/ tool 与消息（·，缩进 4 格）。
- * 前置条件：可用的 LLM API 凭据；模型经环境变量 CLAUDE_MODEL 指定。
- * 运行：npm run demo
+ * Real API demo: Tool Runtime - the tool execution pipeline and tool_execution_* events.
+ * Output levels: agent (==) / turn (--) / tools and messages (·, indented by 4 spaces).
+ * Prerequisites: working LLM API credentials; the model is specified via the CLAUDE_MODEL environment variable.
+ * Run: npm run demo
  */
 import { AnthropicLlmAdapter, createDemoTools } from "../../00-minimal-llm-call/src/index.ts";
 import { agentLoop } from "./agent-loop.ts";
