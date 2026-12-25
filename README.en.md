@@ -1,6 +1,6 @@
 # learn-pi-agent
 
-[简体中文](./README.md) | English
+[简体中文](./README.md) | English | [Русский](./README.ru.md)
 
 A learning project that rebuilds the Agent Harness of [Pi](https://github.com/earendil-works/pi) from the ground up.
 

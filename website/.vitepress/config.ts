@@ -17,6 +17,73 @@ export default defineConfig({
   cleanUrls: true,
   lastUpdated: true,
   appearance: "dark",
+  locales: {
+    root: { label: "简体中文", lang: "zh-CN" },
+    ru: {
+      label: "Русский",
+      lang: "ru-RU",
+      link: "/ru/",
+      description: "Начинаем с одного минимального вызова LLM и шаг за шагом реализуем ключевые механизмы Pi Agent.",
+      themeConfig: {
+        outline: { label: "Содержание главы", level: [2, 3] },
+        docFooter: { prev: "Предыдущая глава", next: "Следующая глава" },
+        lastUpdated: { text: "Последнее обновление", formatOptions: { dateStyle: "short", timeStyle: "short" } },
+        darkModeSwitchLabel: "Оформление",
+        lightModeSwitchTitle: "Светлая тема",
+        darkModeSwitchTitle: "Тёмная тема",
+        sidebarMenuLabel: "Меню",
+        returnToTopLabel: "Наверх",
+        langMenuLabel: "Язык",
+        notFound: {
+          title: "СТРАНИЦА НЕ НАЙДЕНА",
+          quote: "Такой страницы нет — возможно, она переехала. Начните с оглавления курса.",
+          linkLabel: "На главную",
+          linkText: "На главную",
+        },
+        nav: [
+          { text: "Главы", link: "/ru/chapters/00-minimal-llm-call", activeMatch: "/ru/chapters/" },
+          { text: "GitHub", link: "https://github.com/yiz-hhh/learn-pi-agent" },
+        ],
+        sidebar: [
+          {
+            text: "Часть I · Agent Core",
+            collapsed: false,
+            items: [
+              { text: "00 · Minimal LLM Call", link: "/ru/chapters/00-minimal-llm-call" },
+              { text: "01 · Tool-driven Agent", link: "/ru/chapters/01-tool-driven-agent" },
+              { text: "02 · Agent Runtime", link: "/ru/chapters/02-agent-runtime" },
+              { text: "03 · Tool Runtime", link: "/ru/chapters/03-tool-runtime" },
+              { text: "04 · Parallel Tool Execution", link: "/ru/chapters/04-parallel-tools" },
+              { text: "05 · Steering & Follow-up", link: "/ru/chapters/05-steering-followup" },
+              { text: "06 · Context Transformation", link: "/ru/chapters/06-context-transform" },
+            ],
+          },
+          {
+            text: "Часть II · Agent Harness",
+            collapsed: false,
+            items: [
+              { text: "07 · Session Tree", link: "/ru/chapters/07-session-tree" },
+              { text: "08 · Context Compaction", link: "/ru/chapters/08-context-compaction" },
+              { text: "09 · Skills", link: "/ru/chapters/09-skills" },
+            ],
+          },
+          {
+            text: "Часть III · Extensibility",
+            collapsed: false,
+            items: [
+              { text: "10 · Extension Runtime", link: "/ru/chapters/10-extension-runtime" },
+              { text: "11 · Extension Composition", link: "/ru/chapters/11-extension-composition" },
+            ],
+          },
+          {
+            text: "Часть IV · Product",
+            collapsed: false,
+            items: [{ text: "12 · Coding Agent", link: "/ru/chapters/12-coding-agent" }],
+          },
+        ],
+      },
+    },
+  },
   markdown: {
     // 代码块背景在两个主题下都是深色（--vp-code-block-bg），
     // 若用默认双主题 Shiki，light 模式下会套用浅色 token（深字-on-深底，不可读）。
@@ -70,6 +137,26 @@ export default defineConfig({
               },
             },
           },
+          ru: {
+            translations: {
+              button: { buttonText: "Поиск", buttonAriaLabel: "Поиск" },
+              modal: {
+                displayDetails: "Показать подробный список",
+                resetButtonTitle: "Сбросить поиск",
+                backButtonTitle: "Закрыть поиск",
+                noResultsText: "Ничего не найдено по запросу",
+                footer: {
+                  selectText: "выбрать",
+                  selectKeyAriaLabel: "Enter",
+                  navigateText: "перейти",
+                  navigateUpKeyAriaLabel: "стрелка вверх",
+                  navigateDownKeyAriaLabel: "стрелка вниз",
+                  closeText: "закрыть",
+                  closeKeyAriaLabel: "Esc",
+                },
+              },
+            },
+          },
         },
       },
     },
@@ -82,6 +169,7 @@ export default defineConfig({
     darkModeSwitchLabel: "外观",
     sidebarMenuLabel: "菜单",
     returnToTopLabel: "回到顶部",
+    langMenuLabel: "语言",
     nav: [
       { text: "章节", link: "/chapters/00-minimal-llm-call", activeMatch: "/chapters/" },
       { text: "GitHub", link: "https://github.com/yiz-hhh/learn-pi-agent" },

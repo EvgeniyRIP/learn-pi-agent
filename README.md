@@ -1,6 +1,6 @@
 # learn-pi-agent
 
-简体中文 | [English](./README.en.md)
+简体中文 | [English](./README.en.md) | [Русский](./README.ru.md)
 
 一个从零拆解并重建 [Pi](https://github.com/earendil-works/pi) Agent Harness 的学习项目。
 

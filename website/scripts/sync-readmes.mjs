@@ -9,8 +9,9 @@
  * 章节 README 相互引用一律用纯文本「Chapter NN」，不写仓库内相对链接，
  * 因此同步是纯机械复制，无需链接重写。
  * 3. canonical：每章页面注入 canonical URL（SEO，防重复内容判定）
+ * 4. 俄文版：chapters 各目录的 README.ru.md → website/ru/chapters/（缺失则跳过）
  */
-import { readdirSync, readFileSync, mkdirSync, writeFileSync, unlinkSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, mkdirSync, writeFileSync, unlinkSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -40,6 +41,25 @@ for (const name of chapterDirs) {
   console.log(`同步: chapters/${name}/README.md → website/chapters/${name}.md`);
 }
 console.log(`\n完成：${copied} 个页面已同步到 website/chapters/`);
+
+// 俄文版（README.ru.md → website/ru/chapters/）
+const RU_OUT_DIR = join(ROOT, "website", "ru", "chapters");
+mkdirSync(RU_OUT_DIR, { recursive: true });
+for (const file of readdirSync(RU_OUT_DIR)) {
+  if (file.endsWith(".md") && !currentPages.has(file)) unlinkSync(join(RU_OUT_DIR, file));
+}
+let copiedRu = 0;
+for (const name of chapterDirs) {
+  const readmePath = join(ROOT, "chapters", name, "README.ru.md");
+  if (!existsSync(readmePath)) {
+    console.warn(`跳过（无俄文版）: chapters/${name}/README.ru.md`);
+    continue;
+  }
+  const raw = readFileSync(readmePath, "utf-8");
+  writeFileSync(join(RU_OUT_DIR, `${name}.md`), buildPage(raw, `${SITE_URL}/ru/chapters/${name}`), "utf-8");
+  copiedRu++;
+}
+console.log(`完成：${copiedRu} 个俄文页面已同步到 website/ru/chapters/`);
 
 /** 组装页面：frontmatter（YAML 安全引用，含 canonical head）+ 正文。 */
 function buildPage(raw, canonical) {

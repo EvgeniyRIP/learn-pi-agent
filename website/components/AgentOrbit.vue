@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { withBase } from "vitepress";
+import { useData, withBase } from "vitepress";
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 
 /**
@@ -63,6 +63,11 @@ const stars: [number, number, number, number][] = [
   [606, 58, 0.8, 1.8], [672, 108, 1.3, 0.9], [692, 198, 1.0, 2.2], [622, 246, 1.4, 0.4],
   [480, 258, 0.9, 1.4], [350, 264, 1.1, 2.6], [196, 184, 0.8, 0.2], [560, 160, 0.7, 1.9],
 ];
+
+/** 俄文站点（/ru/）下节点链接与无障碍标签跟随语言。 */
+const { lang } = useData();
+const isRu = computed(() => lang.value === "ru-RU");
+const navLabel = computed(() => (isRu.value ? "Ключевые механизмы: переход к главам" : "核心机制直达章节"));
 
 const orbitRoot = ref<HTMLElement>();
 const orbitNav = ref<HTMLElement>();
@@ -189,7 +194,7 @@ onBeforeUnmount(() => dispose());
         <span :key="centerLabel" :style="centerColor ? { color: centerColor } : undefined">{{ centerLabel }}</span>
       </Transition>
     </div>
-    <nav ref="orbitNav" class="orbit-nav" aria-label="核心机制直达章节">
+    <nav ref="orbitNav" class="orbit-nav" :aria-label="navLabel">
       <a
         v-for="(node, i) in nodes"
         :key="node.key"
@@ -201,7 +206,7 @@ onBeforeUnmount(() => dispose());
           '--lx': `${initial[i].lx.toFixed(1)}px`,
           '--ly': `${initial[i].ly.toFixed(1)}px`,
         }"
-        :href="withBase(node.slug)"
+        :href="withBase(isRu ? `/ru/${node.slug}` : node.slug)"
         @mouseenter="setHovered(node.key)"
         @mouseleave="setHovered(null)"
         @focus="setHovered(node.key)"

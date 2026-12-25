@@ -36,7 +36,7 @@ onBeforeUnmount(() => window.removeEventListener("scroll", onScroll));
   <Layout>
     <template #layout-top>
       <div
-        v-if="page.relativePath.startsWith('chapters/')"
+        v-if="page.relativePath.startsWith('chapters/') || page.relativePath.startsWith('ru/chapters/')"
         class="read-progress"
         :style="{ transform: `scaleX(${progress})` }"
         aria-hidden="true"

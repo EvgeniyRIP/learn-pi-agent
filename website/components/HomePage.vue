@@ -1,9 +1,18 @@
 <script setup lang="ts">
-import { withBase } from "vitepress";
-import { onMounted, ref } from "vue";
+import { useData, withBase } from "vitepress";
+import { computed, onMounted, ref } from "vue";
 import AgentOrbit from "./AgentOrbit.vue";
 
 const codeWindow = ref<HTMLElement>();
+
+/** 按站点语言切换首页文案与链接前缀（root = 中文，/ru/ = 俄文）。 */
+const { lang } = useData();
+const isRu = computed(() => lang.value === "ru-RU");
+const t = computed(() =>
+  isRu.value
+    ? { line1: "Начинаем с одного вызова LLM", line2: "и шаг за шагом собираем Agent Harness из Pi.", cta: "Начать чтение", codeLabel: "Пример Agent Loop", prefix: "/ru/" }
+    : { line1: "从一次 LLM 调用开始，", line2: "逐步重建 Pi 的 Agent Harness。", cta: "开始阅读", codeLabel: "Agent loop 示例", prefix: "" },
+);
 
 onMounted(() => {
   // 代码窗进入视口时一次性轻微聚焦（reduced-motion 跳过）
@@ -37,15 +46,15 @@ onMounted(() => {
         </p>
 
         <p>
-          从一次 LLM 调用开始，<br />
-          逐步重建 Pi 的 Agent Harness。
+          {{ t.line1 }}<br />
+          {{ t.line2 }}
         </p>
 
         <a
           class="home-cta"
-          :href="withBase('chapters/00-minimal-llm-call')"
+          :href="withBase(`${t.prefix}chapters/00-minimal-llm-call`)"
         >
-          开始阅读 <span aria-hidden="true">→</span>
+          {{ t.cta }} <span aria-hidden="true">→</span>
         </a>
       </div>
 
@@ -61,7 +70,7 @@ onMounted(() => {
       <div
         ref="codeWindow"
         class="home-code"
-        aria-label="Agent loop 示例"
+        :aria-label="t.codeLabel"
       >
         <div class="home-code-bar">
           <span class="home-code-dots" aria-hidden="true">
